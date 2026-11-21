@@ -239,11 +239,24 @@ Notes for deploy day (20 Dec):
 - Oracle may reclaim Always Free VMs that stay almost idle for 7 days. If it is stopped, start it again.
 - Nothing else is installed on the VM until deploy day.
 
-## 9. Still to do / install just in time
+## 9. Stripe
+
+Done: 21 Nov 2026. Result: existing personal Stripe account, new sandbox `spotlock`.
+
+1. Log in at https://dashboard.stripe.com/login (or reset the password).
+2. Profile → **Two-step authentication** on. Make sure the account is personal, not an employer's.
+3. Account name (top left) → **Sandboxes** → **Create sandbox** → name `spotlock`. The banner shows
+   *Sandbox: spotlock*. (Older UI without sandboxes: use the **Test mode** toggle.)
+4. Keys are needed from Thu 10 Dec: inside the sandbox, Developers → API keys → `pk_test_...` and
+   `sk_test_...` (Reveal). Test/sandbox keys can be revealed again later; if one leaks, use **Roll key**.
+5. Only `pk_test_` / `sk_test_` keys are ever used. Never `sk_live_`. Keys go to `.env` (git-ignored) locally
+   and GitHub Secrets in CI — never into the repo or a chat.
+
+## 10. Still to do / install just in time
 
 | When | What |
 |---|---|
-| Phase 0 (21 Nov) | Stripe test keys, Cloudflare account, DuckDNS subdomain → `<vm-public-ip>`, SonarQube Cloud import, branch protection on `main`, `dependabot.yml` |
+| Phase 0 (21 Nov) | Cloudflare account, DuckDNS subdomain → `<vm-public-ip>`, SonarQube Cloud import, branch protection on `main`, `dependabot.yml` |
 | Mon 23 Nov | `winget install JetBrains.IntelliJIDEA.Community` (~900 MB) |
 | Thu 10 Dec | `winget install Stripe.StripeCli` |
 | Mon 14 Dec | `winget install OpenJS.NodeJS.LTS` |
