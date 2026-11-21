@@ -1,6 +1,5 @@
 # 10 — UI specification
 
-Reference mockup (earlier working name "Slotwise"): https://claude.ai/artifact/7jHUkFjZZj6jeLCDRNCKXX
 Look: teal primary (`#0F766E`, dark `#134E4A`), amber accent (`#F59E0B`), stone neutrals; Inter body,
 Space Grotesk headings. WCAG 2.2 AA; touch targets ≥ 44 px.
 

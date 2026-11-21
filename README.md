@@ -33,6 +33,6 @@ empty spots and reduce no-shows. A flash-sale waiting room keeps the site up on 
 | 11 | [New machine setup](docs/11-setup-new-machine.md) | What to install and which accounts to create |
 | 12 | [Decision history](docs/12-decision-history.md) | Ideas considered, why Spotlock, owner's goals |
 | 13 | [Execution plan](docs/13-execution-plan.md) | Dated daily schedule, cut lines, code-level decisions |
+| 14 | [Setup runbook](docs/14-setup-runbook.md) | Exact setup steps taken, with problems and fixes |
 | — | [ADRs](docs/adr/) | Architecture decision records |
 | — | [CLAUDE.md](CLAUDE.md) | Context and rules for AI coding assistants |
-

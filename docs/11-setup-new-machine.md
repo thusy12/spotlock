@@ -1,14 +1,14 @@
 # 11 — New machine setup
 
 Checklist for the personal machine where Spotlock will be built. Use personal accounts only (not employer
-accounts or equipment).
+accounts or equipment). The exact steps taken, with problems and fixes, are in `14-setup-runbook.md`.
 
 ## 1. Install
 
 | Tool | Version | Check |
 |---|---|---|
 | Git | latest | `git --version` |
-| JDK (Eclipse Temurin) | 25 | `java -version` |
+| JDK | 21 LTS | `java -version` |
 | Maven | 3.9+ (or use the Maven wrapper added in phase 1) | `mvn -v` |
 | Node.js | 22 LTS or newer + npm | `node -v` |
 | Docker Desktop (or Docker Engine + Compose v2) | latest | `docker compose version` |
