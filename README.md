@@ -36,5 +36,3 @@ empty spots and reduce no-shows. A flash-sale waiting room keeps the site up on 
 | — | [ADRs](docs/adr/) | Architecture decision records |
 | — | [CLAUDE.md](CLAUDE.md) | Context and rules for AI coding assistants |
 
-Clickable UI mockup (private link, owner access): https://claude.ai/artifact/7jHUkFjZZj6jeLCDRNCKXX
-(it still shows the earlier working name "Slotwise").
