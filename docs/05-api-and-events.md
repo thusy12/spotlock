@@ -1,0 +1,115 @@
+# 05 — API and events
+
+Specification only. Endpoints are grouped by owning service; the gateway exposes them under one host.
+
+## Conventions
+
+| Topic | Rule |
+|---|---|
+| Base path | `/api/v1` (versioned in path) |
+| Auth | `Authorization: Bearer <JWT>` (Keycloak). Public endpoints (availability, holds, checkout as guest) accept anonymous calls with rate limits; flash-sale holds also need `X-Admission-Token` |
+| Tenant | Staff endpoints: tenant from JWT `tenant_id`. Public endpoints: tenant from the `{tenantSlug}` path segment |
+| Idempotency | `Idempotency-Key` header required on every POST that creates or changes state; same key + same body → same response |
+| Errors | RFC 9457 Problem Details (`type`, `title`, `status`, `detail`, `instance`, plus `errors[]` for validation) |
+| Pagination | `?page=&size=&sort=`; response `{ content[], page{ size, number, totalElements, totalPages } }` |
+| Time | ISO 8601 with offset in responses; venue time zone included where relevant |
+| Money | `{ "amount": "45.00", "currency": "EUR" }` (string decimal) |
+| Concurrency | `ETag` / `If-Match` on staff updates of offerings and slots |
+
+## booking-service
+
+| Method | Path | Who | Purpose | Req IDs |
+|---|---|---|---|---|
+| POST | `/tenants` | signed-in user | Create tenant (becomes OWNER) | TEN-1 |
+| GET/PATCH | `/tenant` | OWNER | View/update own tenant settings | TEN-1 |
+| CRUD | `/venues`, `/resources` | MANAGER+ | Manage venues and resources | OFF-1 |
+| CRUD | `/offerings` | MANAGER+ | Manage offerings, price tiers, policy | OFF-2..6 |
+| PUT | `/offerings/{id}/schedule` | MANAGER+ | Set recurrence + exceptions; regenerates future slots | OFF-4, OFF-5 |
+| GET | `/slots?offeringId&from&to` | STAFF+ | Slots with sold/held/capacity | RPT-2 |
+| PATCH | `/slots/{id}` | MANAGER+ | Change capacity / close / cancel | OFF-5 |
+| GET | `/public/{tenantSlug}/offerings` | public | Published offerings | AVL-1 |
+| GET | `/public/{tenantSlug}/offerings/{id}/availability?from&to` | public | Slots with remaining capacity or seat states | AVL-1 |
+| POST | `/public/{tenantSlug}/holds` | public | Create hold `{ slotId, quantity | seatIds[] }` → `201` with `expiresAt`; `409` if not enough capacity | AVL-2,3 |
+| DELETE | `/public/holds/{holdId}` | holder | Release hold | AVL-4 |
+| POST | `/public/{tenantSlug}/waitlist` | public | Join waitlist `{ slotId, quantity, email }` | WL-2 |
+| POST | `/public/waitlist-offers/{offerId}/accept` | offer holder | Accept → creates hold | WL-3 |
+| GET | `/waitlist?slotId` | STAFF+ | Waitlist with optional ML ranking | WL-4 |
+| POST | `/waitlist/{slotId}/offers` | MANAGER+ | Send offers to selected entries | WL-3 |
+
+## order-service
+
+| Method | Path | Who | Purpose | Req IDs |
+|---|---|---|---|---|
+| POST | `/public/orders` | holder | Create order from hold `{ holdId, customer, tiers[] }` → payment client secret | BKG-1, PAY-1 |
+| GET | `/public/orders/{id}?token=` | customer (signed link) | Order status, tickets | TKT-2 |
+| POST | `/public/orders/{id}/cancel?token=` | customer | Cancel within policy | WL-1, PAY-5 |
+| POST | `/webhooks/stripe` | Stripe (signature verified) | Payment events | PAY-1, PAY-6 |
+| GET | `/orders` | STAFF+ | Search bookings | RPT-3 |
+| POST | `/orders/{id}/cancel` | MANAGER+ | Staff cancel with refund choice | WL-1, PAY-5 |
+| POST | `/orders/walk-in` | STAFF+ | Walk-in booking paid offline | RPT-5 |
+| POST | `/check-ins` | STAFF | Validate a scanned QR `{ payload, door, deviceId }` → result | TKT-3 |
+| GET | `/check-ins/manifest?slotId` | STAFF | Ticket list for offline scanning | TKT-4 |
+| GET | `/tickets/{id}.ics` | holder | Calendar file | API-3 |
+
+## notification-service
+
+| Method | Path | Who | Purpose |
+|---|---|---|---|
+| GET | `/notifications` | STAFF+ | In-app notifications |
+| CRUD | `/webhook-subscriptions` | OWNER | Tenant webhooks |
+| GET | `/webhook-deliveries?status` | OWNER | Delivery log, replay |
+| CRUD | `/templates` | OWNER | Branding/language overrides |
+
+## ai-service
+
+| Method | Path | Who | Purpose |
+|---|---|---|---|
+| GET | `/predictions/no-show?slotId` | STAFF+ | Risk scores + reasons |
+| GET | `/suggestions` | MANAGER+ | Demand suggestions (extra sessions) |
+| POST | `/assistant/messages` | MANAGER+ | BYOK assistant (404 when not configured) |
+| PUT | `/settings/ai` | OWNER | Enable assistant, store encrypted BYOK key |
+| — | `/mcp` | tenant API token | MCP endpoint (streamable HTTP) with read-only tools |
+
+MCP tools: `occupancy(from,to)`, `list_sessions(date)`, `session_details(slotId)`, `waitlist(slotId)`,
+`no_show_risks(date)`, `sales_summary(from,to)`.
+
+## waiting-room-service
+
+| Method | Path | Who | Purpose |
+|---|---|---|---|
+| CRUD | `/sales` | MANAGER+ | Configure flash sale |
+| POST | `/public/sales/{saleId}/queue` | public | Join queue → visitor id + position |
+| GET | `/public/sales/{saleId}/queue/{visitorId}` | visitor | Position, ETA, admission token when admitted |
+| GET | `/sales/{saleId}/stats` | STAFF+ | Waiting, admitted, sold, bots blocked |
+
+## Kafka topics and events
+
+Envelope for every event: `eventId` (UUID), `type`, `version`, `occurredAt` (UTC), `tenantId`, `correlationId`,
+`payload`. Published via outbox; consumers idempotent on `eventId`.
+
+| Topic | Key | Event types | Producer | Consumers |
+|---|---|---|---|---|
+| `booking.holds` | slotId | `hold.created`, `hold.expired`, `hold.released`, `hold.converted` | booking | order, ai, gateway (seat SSE) |
+| `booking.slots` | slotId | `slot.created`, `slot.capacity-changed`, `slot.cancelled`, `seat.state-changed` | booking | order, notification, ai, gateway |
+| `booking.waitlist` | slotId | `waitlist.joined`, `waitlist.offer-created`, `waitlist.offer-expired`, `waitlist.offer-accepted` | booking | notification, ai |
+| `orders` | orderId | `order.created`, `order.confirmed`, `order.failed`, `order.cancelled`, `order.refunded` | order | booking, notification, ai |
+| `tickets` | slotId | `ticket.issued`, `ticket.checked-in` | order | ai, notification |
+| `waiting-room` | saleId | `visitor.admitted`, `visitor.blocked` | waiting-room | ai, gateway |
+| `usage` | tenantId | `usage.recorded` (bookings, tickets, ai calls) | all | future billing |
+| `*.retry`, `*.dlt` | same | failed deliveries | consumers | ops replay UI |
+
+### Key payloads (fields)
+
+| Event | Payload fields |
+|---|---|
+| `hold.created` | holdId, slotId, quantity, seatIds[], expiresAt |
+| `order.confirmed` | orderId, holdId, slotId, quantity, seatIds[], customer{email,name}, total{amount,currency}, ticketIds[] |
+| `order.cancelled` | orderId, slotId, quantity, seatIds[], refund{amount,currency}, cancelledBy |
+| `waitlist.offer-created` | offerId, entryId, slotId, quantity, email, expiresAt |
+| `ticket.checked-in` | ticketId, slotId, scannedAt, door, result |
+| `seat.state-changed` | slotId, seatId, state |
+
+## Webhooks to tenants
+
+Same event types as `orders`, `tickets`, `booking.waitlist`; JSON body = event envelope; header
+`Spotlock-Signature: t=<timestamp>,v1=<HMAC-SHA256>`; retries with exponential backoff for 24 h; replay from console.
