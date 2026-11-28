@@ -1,0 +1,183 @@
+{
+  "realm": "spotlock",
+  "displayName": "Spotlock",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "roles": {
+    "realm": [
+      {
+        "name": "OWNER"
+      },
+      {
+        "name": "MANAGER"
+      },
+      {
+        "name": "STAFF"
+      },
+      {
+        "name": "CUSTOMER"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "spotlock-web",
+      "name": "Spotlock web app",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": [
+        "http://localhost:5173/*"
+      ],
+      "webOrigins": [
+        "http://localhost:5173"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "defaultClientScopes": [
+        "profile",
+        "email",
+        "roles"
+      ],
+      "protocolMappers": [
+        {
+          "name": "Business ID",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "tenant_id",
+            "claim.name": "tenant_id",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "multivalued": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "booking-service",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false
+    },
+    {
+      "clientId": "order-service",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false
+    }
+  ],
+  "users": [
+    {
+      "username": "demo-owner",
+      "firstName": "Demo",
+      "lastName": "Owner",
+      "email": "owner@spotlock.example",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Spotlock-local-demo-21!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "OWNER",
+        "default-roles-spotlock"
+      ],
+      "attributes": {
+        "tenant_id": [
+          "00000000-0000-4000-8000-000000000001"
+        ]
+      }
+    },
+    {
+      "username": "demo-manager",
+      "firstName": "Demo",
+      "lastName": "Manager",
+      "email": "manager@spotlock.example",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Spotlock-local-demo-21!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "MANAGER",
+        "default-roles-spotlock"
+      ],
+      "attributes": {
+        "tenant_id": [
+          "00000000-0000-4000-8000-000000000001"
+        ]
+      }
+    },
+    {
+      "username": "demo-staff",
+      "firstName": "Demo",
+      "lastName": "Staff",
+      "email": "staff@spotlock.example",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Spotlock-local-demo-21!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "STAFF",
+        "default-roles-spotlock"
+      ],
+      "attributes": {
+        "tenant_id": [
+          "00000000-0000-4000-8000-000000000001"
+        ]
+      }
+    },
+    {
+      "username": "demo-customer",
+      "firstName": "Demo",
+      "lastName": "Customer",
+      "email": "customer@spotlock.example",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Spotlock-local-demo-21!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "CUSTOMER",
+        "default-roles-spotlock"
+      ]
+    }
+  ]
+}

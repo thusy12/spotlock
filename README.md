@@ -7,7 +7,7 @@ timed entry, classes and workshops, appointments and room hire. Businesses set u
 "Book now" button on their website, customers book and pay, staff scan tickets at the door, and AI helps fill
 empty spots and reduce no-shows. A flash-sale waiting room keeps the site up on huge on-sale days.
 
-> Status: **specification only — no code yet.** Everything needed to start building is in [`docs/`](docs/).
+> Status: **Phase 1 in progress.** The Maven build skeleton and local Docker Compose configuration are in place.
 
 ## Goals
 
@@ -15,6 +15,42 @@ empty spots and reduce no-shows. A flash-sale waiting room keeps the site up on 
    Kafka, OAuth2/JWT, React, AI/ML + MCP, TDD, CI/CD, cloud).
 2. Runs at **$0** today, with a live demo.
 3. Designed so it can become a real product later: paid infrastructure is a configuration switch, not a rewrite.
+
+## Run the local supporting services
+
+Start Docker Desktop, then run these commands from the repository root in PowerShell.
+
+```powershell
+docker compose -f infra/docker-compose.yml --profile infra up -d --wait
+docker compose -f infra/docker-compose.yml --profile infra ps
+```
+
+All five services should report `healthy`. Published ports are bound to the local machine.
+
+| Service | Address on your machine | What it does |
+|---|---|---|
+| PostgreSQL | `localhost:15432` | Stores bookings. Database `spotlock_booking`, user `spotlock`, local password `spotlock-local`. |
+| Redis | `localhost:6379` | Supports rate limits and reservations. |
+| Kafka | `localhost:9092` | Carries events between services. Other Compose containers use `kafka:29092`. |
+| Keycloak | http://localhost:8081 | Local admin console. Sign in with `admin` / `spotlock-local-admin`. The Spotlock realm contains the local demo logins below. |
+| Mailpit | http://localhost:8025 | Shows test email. Use SMTP port `1025` to send mail to it. |
+
+The passwords above are for local development. You can override them with the
+`POSTGRES_PASSWORD` and `KEYCLOAK_ADMIN_PASSWORD` environment variables before the first startup.
+
+To inspect a startup error, run `docker compose -f infra/docker-compose.yml --profile infra logs --tail 80`.
+To stop the stack and keep its named volumes, run `docker compose -f infra/docker-compose.yml --profile infra down`.
+
+### Sign in as a local demo user
+
+Open http://localhost:8081/realms/spotlock/account/ and choose Sign in.
+Use `demo-owner`, `demo-manager`, `demo-staff`, or `demo-customer` with password
+`Spotlock-local-demo-21!`. These accounts are for local development.
+
+Keycloak reads `infra/keycloak/spotlock-realm.json` when the Compose container
+starts with an empty Spotlock realm. To pick up changes to the Compose file, run
+`docker compose -f infra/docker-compose.yml --profile infra up -d --wait keycloak`.
+Keycloak skips startup import when the realm already exists.
 
 ## Documents
 
