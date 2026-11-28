@@ -7,7 +7,7 @@ services:
     environment:
       POSTGRES_DB: spotlock_booking
       POSTGRES_USER: spotlock
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-spotlock-local}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
     ports:
       - "127.0.0.1:15432:5432"
     volumes:
@@ -63,7 +63,8 @@ services:
     command: ["start-dev", "--import-realm"]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: "${KEYCLOAK_ADMIN_PASSWORD:-spotlock-local-admin}"
+      KC_BOOTSTRAP_ADMIN_PASSWORD: "${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in .env}"
+      SPOTLOCK_DEMO_PASSWORD: "${SPOTLOCK_DEMO_PASSWORD:?Set SPOTLOCK_DEMO_PASSWORD in .env}"
       KC_HEALTH_ENABLED: "true"
     ports:
       - "127.0.0.1:8081:8080"
