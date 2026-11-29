@@ -49,6 +49,19 @@ starts with an empty Spotlock realm. To pick up changes to the Compose file, run
 `docker compose --env-file .env -f infra/docker-compose.yml --profile infra up -d --wait keycloak`.
 Keycloak skips startup import when the realm already exists.
 
+## Pull request checks
+
+Open a pull request targeting `main` and look at its **Checks** tab. GitHub runs
+`./mvnw verify` on Java 21 with Docker available for Testcontainers and runs Trivy
+against the repository for high and critical vulnerabilities and exposed secrets.
+The Maven skeleton has no test classes yet. Future integration tests named
+`*IT` run through Failsafe during `verify`.
+
+To enable SonarQube Cloud, import the repository there and configure GitHub
+Actions variables `SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY`, plus the
+`SONAR_TOKEN` Actions secret. Sonar runs on pull requests from this repository
+once both variables are set and waits for the quality gate result.
+
 ## Documents
 
 | # | Document | What it answers |
