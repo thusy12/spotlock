@@ -57,10 +57,10 @@ against the repository for high and critical vulnerabilities and exposed secrets
 The Maven skeleton has no test classes yet. Future integration tests named
 `*IT` run through Failsafe during `verify`.
 
-To enable SonarQube Cloud, import the repository there and configure GitHub
-Actions variables `SONAR_ORGANIZATION` and `SONAR_PROJECT_KEY`, plus the
-`SONAR_TOKEN` Actions secret. Sonar runs on pull requests from this repository
-once both variables are set and waits for the quality gate result.
+SonarQube Cloud runs its automatic analysis separately and reports
+**SonarCloud Code Analysis** on the pull request. Automatic analysis does not
+show test coverage. When coverage reporting is needed, switch the SonarQube
+project to CI-based analysis and configure the scanner in GitHub Actions.
 
 ## Documents
 
