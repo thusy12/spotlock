@@ -7,6 +7,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestComponent;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -100,6 +101,7 @@ class BookingSecurityTest {
                 .claim("realm_access", Map.of("roles", List.of(role)));
     }
 
+    @TestComponent
     @RestController
     static class VenueProbe {
         @PostMapping("/venues")

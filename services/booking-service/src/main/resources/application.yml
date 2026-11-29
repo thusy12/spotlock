@@ -2,6 +2,10 @@ server:
   port: ${BOOKING_PORT:8082}
 
 spring:
+  datasource:
+    url: ${BOOKING_DB_URL:jdbc:postgresql://localhost:15432/spotlock_booking}
+    username: ${BOOKING_DB_USER:spotlock}
+    password: ${POSTGRES_PASSWORD}
   mvc:
     problemdetails:
       enabled: true
