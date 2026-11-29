@@ -1,0 +1,73 @@
+package dev.spotlock.booking.config;
+
+import java.io.IOException;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
+import org.springframework.security.web.SecurityFilterChain;
+
+@Configuration(proxyBeanMethods = false)
+@EnableWebSecurity
+public class BookingSecurity {
+    @Bean
+    SecurityFilterChain bookingFilterChain(HttpSecurity http) throws Exception {
+        var bearerEntryPoint = new BearerTokenAuthenticationEntryPoint();
+        var jwtConverter = new JwtAuthenticationConverter();
+        jwtConverter.setJwtGrantedAuthoritiesConverter(BookingSecurity::staffAuthorities);
+
+        http
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(routes -> routes
+                        .requestMatchers("/tenant", "/tenant/**", "/tenants").hasRole("OWNER")
+                        .requestMatchers(HttpMethod.GET, "/slots", "/slots/**").hasAnyRole("OWNER", "MANAGER", "STAFF")
+                        .requestMatchers("/venues", "/venues/**", "/resources", "/resources/**",
+                                "/offerings", "/offerings/**", "/slots", "/slots/**").hasAnyRole("OWNER", "MANAGER")
+                        .anyRequest().denyAll())
+                .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtConverter))
+                        .authenticationEntryPoint((request, response, exception) -> {
+                            bearerEntryPoint.commence(request, response, exception);
+                            writeProblem(response, 401, "Unauthorized", "A valid access token is required.");
+                        })
+                        .accessDeniedHandler((request, response, exception) ->
+                                writeProblem(response, 403, "Forbidden", "You do not have permission for this request.")));
+        return http.build();
+    }
+
+    private static Collection<GrantedAuthority> staffAuthorities(Jwt jwt) {
+        if (!"spotlock-web".equals(jwt.getClaims().get("azp")) || TenantContext.from(jwt).isEmpty()
+                || !(jwt.getClaims().get("realm_access") instanceof Map<?, ?> realmAccess)
+                || !(realmAccess.get("roles") instanceof Collection<?> roles)) {
+            return List.of();
+        }
+
+        return roles.stream()
+                .filter(role -> "OWNER".equals(role) || "MANAGER".equals(role) || "STAFF".equals(role))
+                .<GrantedAuthority>map(role -> new SimpleGrantedAuthority("ROLE_" + role))
+                .toList();
+    }
+
+    private static void writeProblem(HttpServletResponse response, int status, String title, String detail)
+            throws IOException {
+        response.setStatus(status);
+        response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        response.getWriter().write("""
+                {"type":"about:blank","title":"%s","status":%d,"detail":"%s"}
+                """.formatted(title, status, detail));
+    }
+}
