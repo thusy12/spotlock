@@ -23,8 +23,11 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -68,6 +71,40 @@ class TenantVenueIsolationIT {
         mvc.perform(get(venuePath).header("Authorization", "Bearer owner-a"))
                 .andExpect(status().isOk());
         mvc.perform(get(venuePath).header("Authorization", "Bearer owner-b"))
+                .andExpect(status().isNotFound());
+
+
+        String offeringBody = """
+                {"venueId":"%s","type":"CLASS","name":"Pottery","durationMinutes":60,
+                 "capacity":8,"maxPerOrder":2,"priceTiers":[{"name":"Standard","amount":1250.50,"currency":"LKR"}]}
+                """.formatted(venueId);
+        String offeringPath = mvc.perform(post("/offerings").header("Authorization", "Bearer owner-a")
+                        .contentType(MediaType.APPLICATION_JSON).content(offeringBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.priceTiers[0].price.amount").value(1250.50))
+                .andExpect(jsonPath("$.priceTiers[0].price.currency").value("LKR"))
+                .andExpect(jsonPath("$.waitlistEnabled").value(false))
+                .andReturn().getResponse().getHeader("Location");
+        assertThat(offeringPath).startsWith("/offerings/");
+        mvc.perform(get(offeringPath).header("Authorization", "Bearer owner-a"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DRAFT"));
+        mvc.perform(get(offeringPath).header("Authorization", "Bearer owner-b"))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/offerings").header("Authorization", "Bearer owner-b")
+                        .contentType(MediaType.APPLICATION_JSON).content(offeringBody))
+                .andExpect(status().isNotFound());
+
+        mvc.perform(put(offeringPath).header("Authorization", "Bearer owner-a")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(offeringBody.replace("CLASS", "TIMED_ENTRY").replace("Pottery", "Timed Gallery Entry")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("TIMED_ENTRY"));
+        mvc.perform(delete(offeringPath).header("Authorization", "Bearer owner-b"))
+                .andExpect(status().isNotFound());
+        mvc.perform(delete(offeringPath).header("Authorization", "Bearer owner-a"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(offeringPath).header("Authorization", "Bearer owner-a"))
                 .andExpect(status().isNotFound());
 
         transactions.executeWithoutResult(transaction -> {
