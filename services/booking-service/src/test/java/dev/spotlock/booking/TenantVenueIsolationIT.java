@@ -1,5 +1,13 @@
 package dev.spotlock.booking;
 
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.util.EnumMap;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -20,6 +28,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import dev.spotlock.booking.adapter.out.persistence.ScheduleStore;
+import dev.spotlock.booking.domain.ScheduleDefinition;
+import dev.spotlock.booking.domain.WeeklySchedule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
@@ -49,6 +61,7 @@ class TenantVenueIsolationIT {
 
     @Autowired private MockMvc mvc;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private ScheduleStore schedules;
     @Autowired private TransactionTemplate transactions;
     @MockitoBean private JwtDecoder decoder;
 
@@ -100,6 +113,8 @@ class TenantVenueIsolationIT {
                         .content(offeringBody.replace("CLASS", "TIMED_ENTRY").replace("Pottery", "Timed Gallery Entry")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.type").value("TIMED_ENTRY"));
+        verifyScheduleRegeneration(offeringPath);
+
         mvc.perform(delete(offeringPath).header("Authorization", "Bearer owner-b"))
                 .andExpect(status().isNotFound());
         mvc.perform(delete(offeringPath).header("Authorization", "Bearer owner-a"))
@@ -113,6 +128,58 @@ class TenantVenueIsolationIT {
             jdbc.queryForObject("SELECT set_config('spotlock.tenant_id', ?, true)", String.class, TENANT_B.toString());
             assertThat(jdbc.queryForObject("SELECT count(*) FROM venue WHERE id = ?", Long.class, venueId)).isZero();
         });
+    }
+
+    private void verifyScheduleRegeneration(String offeringPath) throws Exception {
+        UUID offeringId = UUID.fromString(offeringPath.substring("/offerings/".length()));
+        ZoneId zone = ZoneId.of("Asia/Colombo");
+        Instant now = Instant.now();
+        LocalDate today = now.atZone(zone).toLocalDate();
+        LocalDate yesterday = today.minusDays(1);
+        LocalDate tomorrow = today.plusDays(1);
+
+        Map<DayOfWeek, Set<LocalTime>> daily = new EnumMap<>(DayOfWeek.class);
+        for (var day : DayOfWeek.values()) {
+            daily.put(day, Set.of(LocalTime.of(9, 0)));
+        }
+        assertThat(schedules.replace(TENANT_A, offeringId,
+                new ScheduleDefinition(new WeeklySchedule(yesterday, today.plusDays(130), 1, daily), Set.of(), Map.of()),
+                yesterday.atStartOfDay(zone).toInstant())).isTrue();
+
+        OffsetDateTime oldStart = yesterday.atTime(9, 0).atZone(zone).toOffsetDateTime();
+        UUID pastId = jdbc.queryForObject("SELECT id FROM slot WHERE tenant_id = ? AND offering_id = ? AND starts_at = ?",
+                UUID.class, TENANT_A, offeringId, oldStart);
+
+        String scheduleBody = """
+                {"recurrence":{"validFrom":"%s","validThrough":"%s","intervalWeeks":1,
+                  "startTimes":{"MONDAY":["10:00"],"TUESDAY":["10:00"],"WEDNESDAY":["10:00"],
+                  "THURSDAY":["10:00"],"FRIDAY":["10:00"],"SATURDAY":["10:00"],"SUNDAY":["10:00"]}},
+                 "blackoutDates":["%s"],"slotExceptions":{"%sT11:00:00":{"action":"ADD","capacity":4}}}
+                """.formatted(yesterday, today.plusDays(130), tomorrow, tomorrow);
+        mvc.perform(put(offeringPath + "/schedule").header("Authorization", "Bearer owner-b")
+                        .contentType(MediaType.APPLICATION_JSON).content(scheduleBody))
+                .andExpect(status().isNotFound());
+        mvc.perform(put(offeringPath + "/schedule").header("Authorization", "Bearer owner-a")
+                        .contentType(MediaType.APPLICATION_JSON).content(scheduleBody))
+                .andExpect(status().isNoContent());
+
+        assertThat(jdbc.queryForObject("SELECT id FROM slot WHERE tenant_id = ? AND offering_id = ? AND starts_at = ?",
+                UUID.class, TENANT_A, offeringId, oldStart)).isEqualTo(pastId);
+        assertThat(jdbc.queryForObject("""
+                SELECT starts_at FROM slot WHERE tenant_id = ? AND offering_id = ?
+                AND starts_at >= ? AND starts_at < ?
+                """, OffsetDateTime.class, TENANT_A, offeringId, tomorrow.atStartOfDay(zone).toOffsetDateTime(),
+                tomorrow.plusDays(1).atStartOfDay(zone).toOffsetDateTime()).toInstant())
+                .isEqualTo(tomorrow.atTime(11, 0).atZone(zone).toInstant());
+
+        Instant nextMidnight = tomorrow.atStartOfDay(zone).toInstant();
+        var key = new ScheduleStore.ScheduleKey(TENANT_A, offeringId);
+        assertThat(schedules.due(nextMidnight)).contains(key);
+        schedules.refresh(key, nextMidnight);
+        assertThat(jdbc.queryForObject("SELECT max(starts_at) FROM slot WHERE tenant_id = ? AND offering_id = ?",
+                OffsetDateTime.class, TENANT_A, offeringId).toInstant())
+                .isEqualTo(today.plusDays(120).atTime(10, 0).atZone(zone).toInstant());
+        assertThat(schedules.due(nextMidnight)).doesNotContain(key);
     }
 
     private void createBusiness(String token, String slug) throws Exception {

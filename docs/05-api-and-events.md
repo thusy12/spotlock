@@ -36,6 +36,36 @@ Specification only. Endpoints are grouped by owning service; the gateway exposes
 | GET | `/waitlist?slotId` | STAFF+ | Waitlist with optional ML ranking | WL-4 |
 | POST | `/waitlist/{slotId}/offers` | MANAGER+ | Send offers to selected entries | WL-3 |
 
+#### Replace a weekly schedule
+
+Send this JSON to `PUT /offerings/{id}/schedule` with an owner or manager token.
+
+```json
+{
+  "recurrence": {
+    "validFrom": "2026-12-01",
+    "validThrough": "2027-06-30",
+    "intervalWeeks": 1,
+    "startTimes": { "MONDAY": ["09:00", "11:00"], "WEDNESDAY": ["18:00"] }
+  },
+  "blackoutDates": ["2026-12-21"],
+  "slotExceptions": {
+    "2026-12-14T09:00:00": { "action": "CAPACITY", "capacity": 4 },
+    "2026-12-16T18:00:00": { "action": "CANCEL" },
+    "2026-12-19T10:00:00": { "action": "ADD", "capacity": 6 }
+  }
+}
+```
+
+The dates and times use the venue's time zone. The validity dates are inclusive.
+The exception fields are optional. A blackout skips recurring slots for the date.
+An explicit `ADD` can open a one-off slot on a blackout date. `CANCEL` and
+`CAPACITY` apply to a generated slot at the given time.
+
+A successful replacement returns `204`. It updates unoccupied future slots in the
+120-day window and preserves past or occupied slots. The refresh job extends the
+window after the venue's local midnight.
+
 ## order-service
 
 | Method | Path | Who | Purpose | Req IDs |
