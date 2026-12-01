@@ -36,6 +36,7 @@ public class BookingSecurity {
                 .authorizeHttpRequests(routes -> routes
                         .requestMatchers(HttpMethod.GET, "/public/{tenantSlug}/offerings",
                                 "/public/{tenantSlug}/offerings/{id}/availability").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/public/{tenantSlug}/holds").permitAll()
                         .requestMatchers("/tenant", "/tenant/**", "/tenants").hasRole("OWNER")
                         .requestMatchers(HttpMethod.GET, "/slots", "/slots/**").hasAnyRole("OWNER", "MANAGER", "STAFF")
                         .requestMatchers("/venues", "/venues/**", "/resources", "/resources/**",

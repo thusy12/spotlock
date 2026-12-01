@@ -6,11 +6,15 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -224,6 +228,83 @@ class TenantVenueIsolationIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.slots").isEmpty());
     }
+
+    @Test
+    void concurrentHoldRequestsNeverOversellAndRetriesReuseTheOriginalHold() throws Exception {
+        UUID tenant = UUID.randomUUID();
+        when(decoder.decode("hold-owner")).thenReturn(owner("hold-owner", tenant));
+        String slug = "hold-test";
+        createBusiness("hold-owner", slug);
+
+        UUID venueId = UUID.randomUUID();
+        UUID offeringId = UUID.randomUUID();
+        UUID capacitySlot = UUID.randomUUID();
+        UUID retrySlot = UUID.randomUUID();
+        jdbc.update("INSERT INTO venue (tenant_id, id, name, address, time_zone) VALUES (?, ?, ?, ?, ?)",
+                tenant, venueId, "Studio", "1 Main Street", "Asia/Colombo");
+        jdbc.update("""
+                INSERT INTO offering (tenant_id, id, venue_id, type, name, duration_minutes,
+                    capacity, max_per_order, status, price_tiers)
+                VALUES (?, ?, ?, 'CLASS', 'Pottery', 60, 50, 4, 'PUBLISHED', '[]'::jsonb)
+                """, tenant, offeringId, venueId);
+        OffsetDateTime start = OffsetDateTime.now().plusDays(1);
+        for (var slot : List.of(capacitySlot, retrySlot)) {
+            jdbc.update("""
+                    INSERT INTO slot (tenant_id, id, offering_id, starts_at, ends_at, capacity, status)
+                    VALUES (?, ?, ?, ?, ?, 50, 'OPEN')
+                    """, tenant, slot, offeringId, start, start.plusHours(1));
+            start = start.plusHours(2);
+        }
+
+        String path = "/public/" + slug + "/holds";
+        try (var pool = Executors.newFixedThreadPool(48)) {
+            var requests = new ArrayList<Callable<HoldAttempt>>();
+            for (int i = 0; i < 1000; i++) {
+                String key = "capacity-" + i;
+                requests.add(() -> attemptHold(path, capacitySlot, key, 1));
+            }
+            var results = new ArrayList<HoldAttempt>();
+            for (var result : pool.invokeAll(requests, 120, TimeUnit.SECONDS)) {
+                results.add(result.get());
+            }
+            assertThat(results.stream().filter(result -> result.status() == 201)).hasSize(50);
+            assertThat(results.stream().filter(result -> result.status() == 409)).hasSize(950);
+            assertThat(jdbc.queryForObject("SELECT held FROM slot WHERE tenant_id = ? AND id = ?",
+                    Integer.class, tenant, capacitySlot)).isEqualTo(50);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM booking_hold WHERE tenant_id = ? AND slot_id = ?",
+                    Long.class, tenant, capacitySlot)).isEqualTo(50L);
+
+            requests.clear();
+            for (int i = 0; i < 20; i++) {
+                requests.add(() -> attemptHold(path, retrySlot, "repeat-key", 2));
+            }
+            results.clear();
+            for (var result : pool.invokeAll(requests, 30, TimeUnit.SECONDS)) {
+                results.add(result.get());
+            }
+            assertThat(results).allSatisfy(result -> {
+                assertThat(result.status()).isEqualTo(201);
+                assertThat(result.body()).isEqualTo(results.getFirst().body());
+            });
+            assertThat(attemptHold(path, retrySlot, "repeat-key", 1).status()).isEqualTo(409);
+            assertThat(jdbc.queryForObject("SELECT held FROM slot WHERE tenant_id = ? AND id = ?",
+                    Integer.class, tenant, retrySlot)).isEqualTo(2);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM booking_hold WHERE tenant_id = ? AND slot_id = ?",
+                    Long.class, tenant, retrySlot)).isEqualTo(1L);
+        }
+    }
+
+    private HoldAttempt attemptHold(String path, UUID slot, String key, int quantity) throws Exception {
+        var response = mvc.perform(post(path).header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"slotId":"%s","quantity":%d}
+                                """.formatted(slot, quantity)))
+                .andReturn().getResponse();
+        return new HoldAttempt(response.getStatus(), response.getContentAsString());
+    }
+
+    private record HoldAttempt(int status, String body) {}
 
     private void createBusiness(String token, String slug) throws Exception {
         mvc.perform(post("/tenants").header("Authorization", "Bearer " + token)

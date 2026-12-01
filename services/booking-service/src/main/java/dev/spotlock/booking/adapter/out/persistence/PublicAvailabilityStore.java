@@ -17,12 +17,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class PublicAvailabilityStore {
     private final JdbcTemplate jdbc;
 
-    public PublicAvailabilityStore(JdbcTemplate jdbc) {
+    private final PublicTenantScope tenantScope;
+
+    PublicAvailabilityStore(JdbcTemplate jdbc, PublicTenantScope tenantScope) {
         this.jdbc = jdbc;
+        this.tenantScope = tenantScope;
     }
 
     public Optional<List<PublishedOffering>> publishedOfferings(String slug) {
-        return scope(slug).map(tenantId -> jdbc.query("""
+        return tenantScope.resolveWithinTransaction(slug).map(tenantId -> jdbc.query("""
                 SELECT id, name, description, type, duration_minutes
                 FROM offering WHERE tenant_id = ? AND status = 'PUBLISHED'
                 ORDER BY name, id
@@ -32,7 +35,7 @@ public class PublicAvailabilityStore {
     }
 
     public Optional<Availability> availability(String slug, UUID offeringId, Instant from, Instant to, Instant now) {
-        return scope(slug).flatMap(tenantId -> jdbc.query("""
+        return tenantScope.resolveWithinTransaction(slug).flatMap(tenantId -> jdbc.query("""
                 SELECT v.time_zone, s.id AS slot_id, s.starts_at, s.ends_at,
                        s.capacity - s.held - s.sold AS remaining_capacity
                 FROM offering o
@@ -61,18 +64,6 @@ public class PublicAvailabilityStore {
             return Optional.of(new Availability(offeringId, timeZone, List.copyOf(slots)));
         }, from.atOffset(ZoneOffset.UTC), to.atOffset(ZoneOffset.UTC), now.atOffset(ZoneOffset.UTC),
                 tenantId, offeringId));
-    }
-
-    private Optional<UUID> scope(String slug) {
-        jdbc.execute("SET LOCAL ROLE spotlock_booking_public_lookup");
-        var tenantId = jdbc.query("SELECT id FROM tenant WHERE slug = ? AND status = 'ACTIVE'",
-                (row, index) -> row.getObject("id", UUID.class), slug).stream().findFirst();
-        if (tenantId.isPresent()) {
-            jdbc.execute("SET LOCAL ROLE spotlock_booking_runtime");
-            jdbc.queryForObject("SELECT set_config('spotlock.tenant_id', ?, true)", String.class,
-                    tenantId.get().toString());
-        }
-        return tenantId;
     }
 
     public record PublishedOffering(UUID id, String name, String description, String type, int durationMinutes) {}

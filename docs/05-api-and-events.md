@@ -36,6 +36,16 @@ Specification only. Endpoints are grouped by owning service; the gateway exposes
 | GET | `/waitlist?slotId` | STAFF+ | Waitlist with optional ML ranking | WL-4 |
 | POST | `/waitlist/{slotId}/offers` | MANAGER+ | Send offers to selected entries | WL-3 |
 
+#### Hold spots temporarily
+
+Send `POST /public/{tenantSlug}/holds` with an `Idempotency-Key` header and JSON
+such as `{"slotId":"<slot ID from availability>","quantity":2}`. The endpoint
+returns `201` with `holdId`, `slotId`, `quantity`, and `expiresAt`. A hold expires
+after eight minutes or at the slot start, whichever comes first. Use the same
+key only when retrying the same request. Reusing the key with different input
+or trying to hold unavailable capacity returns `409`.
+
+
 #### Read public availability
 
 List published offerings with `GET /public/{tenantSlug}/offerings`.
