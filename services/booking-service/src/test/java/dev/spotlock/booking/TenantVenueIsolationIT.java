@@ -88,7 +88,7 @@ class TenantVenueIsolationIT {
 
 
         String offeringBody = """
-                {"venueId":"%s","type":"CLASS","name":"Pottery","durationMinutes":60,
+                {"venueId":"%s","type":"CLASS","status":"DRAFT","name":"Pottery","durationMinutes":60,
                  "capacity":8,"maxPerOrder":2,"priceTiers":[{"name":"Standard","amount":1250.50,"currency":"LKR"}]}
                 """.formatted(venueId);
         String offeringPath = mvc.perform(post("/offerings").header("Authorization", "Bearer owner-a")
@@ -108,12 +108,20 @@ class TenantVenueIsolationIT {
                         .contentType(MediaType.APPLICATION_JSON).content(offeringBody))
                 .andExpect(status().isNotFound());
 
+        mvc.perform(get("/public/business-a/offerings"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(get("/public/business-a" + offeringPath + "/availability")
+                        .param("from", "2026-12-01T00:00:00Z").param("to", "2026-12-02T00:00:00Z"))
+                .andExpect(status().isNotFound());
+
         mvc.perform(put(offeringPath).header("Authorization", "Bearer owner-a")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(offeringBody.replace("CLASS", "TIMED_ENTRY").replace("Pottery", "Timed Gallery Entry")))
+                        .content(offeringBody.replace("CLASS", "TIMED_ENTRY").replace("DRAFT", "PUBLISHED")
+                                .replace("Pottery", "Timed Gallery Entry")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.type").value("TIMED_ENTRY"));
         verifyScheduleRegeneration(offeringPath);
+        verifyPublicAvailability(offeringPath);
 
         mvc.perform(delete(offeringPath).header("Authorization", "Bearer owner-b"))
                 .andExpect(status().isNotFound());
@@ -180,6 +188,41 @@ class TenantVenueIsolationIT {
                 OffsetDateTime.class, TENANT_A, offeringId).toInstant())
                 .isEqualTo(today.plusDays(120).atTime(10, 0).atZone(zone).toInstant());
         assertThat(schedules.due(nextMidnight)).doesNotContain(key);
+    }
+
+    private void verifyPublicAvailability(String offeringPath) throws Exception {
+        var zone = ZoneId.of("Asia/Colombo");
+        var tomorrow = LocalDate.now(zone).plusDays(1);
+        var from = tomorrow.atStartOfDay(zone).toOffsetDateTime();
+        var to = tomorrow.plusDays(1).atStartOfDay(zone).toOffsetDateTime();
+        UUID offeringId = UUID.fromString(offeringPath.substring("/offerings/".length()));
+        String path = "/public/business-a" + offeringPath + "/availability";
+
+        UUID slotId = jdbc.queryForObject("""
+                UPDATE slot SET held = 1, sold = 2
+                WHERE tenant_id = ? AND offering_id = ? AND starts_at >= ? AND starts_at < ?
+                RETURNING id
+                """, UUID.class, TENANT_A, offeringId, from, to);
+
+        mvc.perform(get("/public/business-a/offerings"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(offeringId.toString()));
+        mvc.perform(get(path).param("from", from.toString()).param("to", to.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.timeZone").value("Asia/Colombo"))
+                .andExpect(jsonPath("$.slots.length()").value(1))
+                .andExpect(jsonPath("$.slots[0].slotId").value(slotId.toString()))
+                .andExpect(jsonPath("$.slots[0].remainingCapacity").value(1));
+        mvc.perform(get(path).param("from", to.toString()).param("to", to.toString()))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/public/business-b" + offeringPath + "/availability")
+                        .param("from", from.toString()).param("to", to.toString()))
+                .andExpect(status().isNotFound());
+
+        jdbc.update("UPDATE slot SET status = 'CANCELLED' WHERE tenant_id = ? AND id = ?", TENANT_A, slotId);
+        mvc.perform(get(path).param("from", from.toString()).param("to", to.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slots").isEmpty());
     }
 
     private void createBusiness(String token, String slug) throws Exception {

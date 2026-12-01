@@ -34,6 +34,8 @@ public class BookingSecurity {
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(routes -> routes
+                        .requestMatchers(HttpMethod.GET, "/public/{tenantSlug}/offerings",
+                                "/public/{tenantSlug}/offerings/{id}/availability").permitAll()
                         .requestMatchers("/tenant", "/tenant/**", "/tenants").hasRole("OWNER")
                         .requestMatchers(HttpMethod.GET, "/slots", "/slots/**").hasAnyRole("OWNER", "MANAGER", "STAFF")
                         .requestMatchers("/venues", "/venues/**", "/resources", "/resources/**",
