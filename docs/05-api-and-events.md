@@ -36,6 +36,22 @@ Specification only. Endpoints are grouped by owning service; the gateway exposes
 | GET | `/waitlist?slotId` | STAFF+ | Waitlist with optional ML ranking | WL-4 |
 | POST | `/waitlist/{slotId}/offers` | MANAGER+ | Send offers to selected entries | WL-3 |
 
+#### Read public availability
+
+List published offerings with `GET /public/{tenantSlug}/offerings`.
+For one offering, call `GET /public/{tenantSlug}/offerings/{id}/availability`
+with `from` and `to` as ISO 8601 timestamps with an offset. For example,
+`from=2026-12-02T00:00:00Z&to=2026-12-09T00:00:00Z`. The start is inclusive
+and the end is exclusive.
+
+The response contains `offeringId`, the venue's `timeZone`, and future open
+`slots`. Each slot contains `slotId`, `startsAt`, `endsAt`, and
+`remainingCapacity` (capacity minus held and sold spots). An offering with
+no matching slots returns an empty list. An offering that is unpublished,
+unknown, or under a different business slug returns `404`. Neither endpoint
+requires sign-in.
+
+
 #### Replace a weekly schedule
 
 Send this JSON to `PUT /offerings/{id}/schedule` with an owner or manager token.
