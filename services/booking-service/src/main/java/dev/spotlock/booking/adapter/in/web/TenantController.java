@@ -22,6 +22,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import dev.spotlock.booking.config.TenantContext;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+
+@SecurityRequirement(name = "bearer")
 @RestController
 @Transactional
 public class TenantController {
