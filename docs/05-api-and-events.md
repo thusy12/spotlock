@@ -154,6 +154,13 @@ Envelope for every event: `eventId` (UUID), `type`, `version`, `occurredAt` (UTC
 | `usage` | tenantId | `usage.recorded` (bookings, tickets, ai calls) | all | future billing |
 | `*.retry`, `*.dlt` | same | failed deliveries | consumers | ops replay UI |
 
+For `hold.created`, the booking service saves the hold and its event in one
+PostgreSQL transaction. The relay sends the pending event to `booking.holds` and
+marks it published after Kafka acknowledges it. A retry of the hold request
+reuses the original event. If the relay crashes after Kafka acknowledges a
+message and before PostgreSQL records it, the message can be sent again with
+the same `eventId`. Consumers use that ID to identify duplicates.
+
 ### Key payloads (fields)
 
 | Event | Payload fields |
