@@ -6,6 +6,17 @@ spring:
     url: ${BOOKING_DB_URL:jdbc:postgresql://localhost:15432/spotlock_booking}
     username: ${BOOKING_DB_USER:spotlock}
     password: ${POSTGRES_PASSWORD}
+  kafka:
+    bootstrap-servers: ${SPOTLOCK_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        "[enable.idempotence]": true
+        "[max.block.ms]": 3000
+        "[request.timeout.ms]": 3000
+        "[delivery.timeout.ms]": 5000
   mvc:
     problemdetails:
       enabled: true

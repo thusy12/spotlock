@@ -2,6 +2,7 @@ package dev.spotlock.booking.adapter.out.persistence;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -9,14 +10,19 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import dev.spotlock.events.EventEnvelope;
+import dev.spotlock.events.HoldCreated;
+
 @Repository
 public class HoldStore {
     private final JdbcTemplate jdbc;
     private final PublicTenantScope tenantScope;
+    private final OutboxWriter outbox;
 
-    HoldStore(JdbcTemplate jdbc, PublicTenantScope tenantScope) {
+    HoldStore(JdbcTemplate jdbc, PublicTenantScope tenantScope, OutboxWriter outbox) {
         this.jdbc = jdbc;
         this.tenantScope = tenantScope;
+        this.outbox = outbox;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -68,6 +74,10 @@ public class HoldStore {
                 INSERT INTO booking_hold (tenant_id, id, slot_id, quantity, idempotency_key, expires_at)
                 VALUES (?, ?, ?, ?, ?, ?)
                 """, tenantId, holdId, slotId, quantity, idempotencyKey, expiresAt);
+        var payload = new HoldCreated(holdId, slotId, quantity, List.of(), expiresAt.toInstant());
+        outbox.append(HoldCreated.TOPIC, slotId.toString(), new EventEnvelope<>(
+                UUID.randomUUID(), HoldCreated.TYPE, HoldCreated.VERSION, Instant.now(),
+                tenantId, holdId.toString(), payload));
         return new Hold(holdId, slotId, quantity, expiresAt.toInstant());
     }
 
