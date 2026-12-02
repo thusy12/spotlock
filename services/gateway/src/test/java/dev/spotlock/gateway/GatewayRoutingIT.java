@@ -1,0 +1,103 @@
+package dev.spotlock.gateway;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import reactor.core.publisher.Mono;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "SPOTLOCK_RATE_PER_SECOND=1",
+        "SPOTLOCK_RATE_BURST=30",
+        "SPOTLOCK_RATE_REQUESTED_TOKENS=30"
+})
+@Testcontainers
+class GatewayRoutingIT {
+    @Container
+    static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7.4-alpine").withExposedPorts(6379);
+    private static final HttpServer BOOKING = booking();
+
+    @DynamicPropertySource
+    static void services(DynamicPropertyRegistry properties) {
+        properties.add("spring.data.redis.host", REDIS::getHost);
+        properties.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
+        properties.add("SPOTLOCK_BOOKING_URL", () -> "http://127.0.0.1:" + BOOKING.getAddress().getPort());
+    }
+
+    @LocalServerPort private int port;
+    @MockitoBean private ReactiveJwtDecoder decoder;
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+
+    @AfterAll
+    static void stopBookingStub() {
+        BOOKING.stop(0);
+    }
+
+    @Test
+    void routesRequestsAndEnforcesAuthenticationCorsAndRedisRateLimits() throws Exception {
+        var preflight = send(request("/venues").method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+                .header("Origin", "http://localhost:5173").header("Access-Control-Request-Method", "POST"));
+        assertThat(preflight.statusCode()).isEqualTo(200);
+        assertThat(preflight.headers().firstValue("Access-Control-Allow-Origin")).contains("http://localhost:5173");
+
+        assertThat(send(request("/venues")).statusCode()).isEqualTo(401);
+        when(decoder.decode("demo-token")).thenReturn(Mono.just(Jwt.withTokenValue("demo-token")
+                .header("alg", "RS256").subject("demo-owner").build()));
+        assertThat(send(request("/venues").header("Authorization", "Bearer demo-token")).body()).startsWith("/venues|");
+
+        var response = send(request("/public/demo/offerings").header("X-Correlation-Id", "demo-trace"));
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.body()).isEqualTo("/public/demo/offerings|demo-trace");
+        assertThat(response.headers().firstValue("X-Correlation-Id")).contains("demo-trace");
+        assertThat(send(request("/public/demo/offerings")).statusCode()).isEqualTo(429);
+        assertThat(send(request("/booking/v3/api-docs")).body()).startsWith("/v3/api-docs|");
+    }
+
+    private HttpRequest.Builder request(String path) {
+        return HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).timeout(Duration.ofSeconds(10));
+    }
+
+    private HttpResponse<String> send(HttpRequest.Builder request) throws IOException, InterruptedException {
+        return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static HttpServer booking() {
+        try {
+            var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/", exchange -> {
+                try (exchange) {
+                    var trace = exchange.getRequestHeaders().getFirst("X-Correlation-Id");
+                    var body = (exchange.getRequestURI().getPath() + "|" + trace).getBytes(StandardCharsets.UTF_8);
+                    exchange.sendResponseHeaders(200, body.length);
+                    exchange.getResponseBody().write(body);
+                }
+            });
+            server.start();
+            return server;
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+    }
+}

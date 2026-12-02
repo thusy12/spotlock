@@ -1,0 +1,42 @@
+server:
+  port: ${GATEWAY_PORT:8080}
+
+spring:
+  data:
+    redis:
+      host: ${SPOTLOCK_REDIS_HOST:localhost}
+      port: ${SPOTLOCK_REDIS_PORT:6379}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${SPOTLOCK_ISSUER_URI:http://localhost:8081/realms/spotlock}
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: booking-api
+              uri: ${SPOTLOCK_BOOKING_URL:http://localhost:8082}
+              predicates:
+                - Path=/public/{tenantSlug}/offerings,/public/{tenantSlug}/offerings/{id}/availability,/public/{tenantSlug}/holds,/tenant,/tenants,/venues,/venues/**,/offerings,/offerings/**,/slots,/slots/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: '#{@gatewayKeyResolver}'
+                    redis-rate-limiter.replenishRate: ${SPOTLOCK_RATE_PER_SECOND:20}
+                    redis-rate-limiter.burstCapacity: ${SPOTLOCK_RATE_BURST:40}
+                    redis-rate-limiter.requestedTokens: ${SPOTLOCK_RATE_REQUESTED_TOKENS:1}
+            - id: booking-openapi
+              uri: ${SPOTLOCK_BOOKING_URL:http://localhost:8082}
+              predicates:
+                - Path=/booking/v3/api-docs
+              filters:
+                - StripPrefix=1
+
+springdoc:
+  swagger-ui:
+    urls:
+      - name: Booking service
+        url: /booking/v3/api-docs
+    disable-swagger-default-url: true

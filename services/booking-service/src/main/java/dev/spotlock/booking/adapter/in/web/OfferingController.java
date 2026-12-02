@@ -33,6 +33,9 @@ import dev.spotlock.booking.adapter.out.persistence.OfferingStore.Type;
 import dev.spotlock.booking.config.TenantContext;
 import dev.spotlock.booking.domain.Money;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+
+@SecurityRequirement(name = "bearer")
 @RestController
 @RequestMapping("/offerings")
 public class OfferingController {

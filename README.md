@@ -49,6 +49,40 @@ starts with an empty Spotlock realm. To pick up changes to the Compose file, run
 `docker compose --env-file .env -f infra/docker-compose.yml --profile infra up -d --wait keycloak`.
 Keycloak skips startup import when the realm already exists.
 
+## Run the booking API through the gateway
+
+Start the supporting services above, then build the two runnable JARs from the repository root.
+
+```powershell
+.\mvnw.cmd -DskipTests package
+```
+
+In one PowerShell window, load the local database password into the environment and start the booking service.
+
+```powershell
+$env:POSTGRES_PASSWORD = (
+    Get-Content .env | Where-Object { $_ -match '^POSTGRES_PASSWORD=' } | Select-Object -First 1
+) -replace '^POSTGRES_PASSWORD=', ''
+java -jar services/booking-service/target/booking-service-0.1.0-SNAPSHOT.jar
+```
+
+In a second PowerShell window, start the gateway.
+
+```powershell
+java -jar services/gateway/target/gateway-0.1.0-SNAPSHOT.jar
+```
+
+Open http://localhost:8080/swagger-ui.html for the booking API documentation.
+Try a public route with an existing business slug, such as
+`curl.exe -i http://localhost:8080/public/demo-studio/offerings`.
+A request to `http://localhost:8080/venues` requires a Keycloak access token.
+Responses include `X-Correlation-Id` so you can identify a request.
+
+The gateway defaults to http://localhost:5173 for browser access. Set
+`SPOTLOCK_GATEWAY_ALLOWED_ORIGINS` to a comma-separated list for other local origins.
+Redis limits requests per authenticated user or direct peer address for anonymous requests.
+The defaults are 20 requests per second and a burst of 40.
+
 ## Pull request checks
 
 Open a pull request targeting `main` and look at its **Checks** tab. GitHub runs

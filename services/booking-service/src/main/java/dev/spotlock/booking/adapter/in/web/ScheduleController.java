@@ -17,6 +17,9 @@ import dev.spotlock.booking.adapter.out.persistence.ScheduleStore;
 import dev.spotlock.booking.config.TenantContext;
 import dev.spotlock.booking.domain.ScheduleDefinition;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+
+@SecurityRequirement(name = "bearer")
 @RestController
 public class ScheduleController {
     private final ScheduleStore schedules;

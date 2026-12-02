@@ -25,6 +25,9 @@ import dev.spotlock.booking.adapter.out.persistence.VenueStore;
 import dev.spotlock.booking.adapter.out.persistence.VenueStore.Venue;
 import dev.spotlock.booking.config.TenantContext;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+
+@SecurityRequirement(name = "bearer")
 @RestController
 @RequestMapping("/venues")
 public class VenueController {
