@@ -36,6 +36,22 @@ Specification only. Endpoints are grouped by owning service; the gateway exposes
 | GET | `/waitlist?slotId` | STAFF+ | Waitlist with optional ML ranking | WL-4 |
 | POST | `/waitlist/{slotId}/offers` | MANAGER+ | Send offers to selected entries | WL-3 |
 
+#### Try the booking API through the local gateway
+
+With the booking service and gateway running, you can read the OpenAPI description
+and list published offerings for an existing business.
+
+```powershell
+curl.exe -fsS http://localhost:8080/booking/v3/api-docs
+curl.exe -i http://localhost:8080/public/demo-studio/offerings
+curl.exe -i http://localhost:8080/venues
+```
+
+Replace `demo-studio` with your business slug. A valid public request returns
+`200` and a JSON array. An unknown slug returns `404`. The venues request above
+returns `401` until you attach an authorized Keycloak token. Look for
+`X-Correlation-Id` in the response headers.
+
 #### Hold spots temporarily
 
 Send `POST /public/{tenantSlug}/holds` with an `Idempotency-Key` header and JSON

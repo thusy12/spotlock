@@ -7,7 +7,7 @@ timed entry, classes and workshops, appointments and room hire. Businesses set u
 "Book now" button on their website, customers book and pay, staff scan tickets at the door, and AI helps fill
 empty spots and reduce no-shows. A flash-sale waiting room keeps the site up on huge on-sale days.
 
-> Status: **Phase 1 in progress.** The Maven build skeleton and local Docker Compose configuration are in place.
+> Status: **Phase 1 booking core is implemented.** Release verification and documentation are in progress.
 
 ## Goals
 
@@ -83,13 +83,21 @@ The gateway defaults to http://localhost:5173 for browser access. Set
 Redis limits requests per authenticated user or direct peer address for anonymous requests.
 The defaults are 20 requests per second and a burst of 40.
 
+## What the booking core supports
+
+- Owners with a business ID assigned in Keycloak can register the business and manage its venues, offerings, and schedules.
+- Customers can browse published classes and timed-entry offerings, see how many spots remain, and reserve temporary holds. The concurrency test checks that exactly 50 of 1,000 requests can reserve a spot when capacity is 50.
+- Saving a hold also saves a pending event in PostgreSQL. The outbox publisher delivers it to Kafka after the transaction commits.
+
+Self-service signup, the checkout flow, and automatic hold release are still
+ahead. Hold responses include a deadline so the checkout flow can use it later.
+
 ## Pull request checks
 
 Open a pull request targeting `main` and look at its **Checks** tab. GitHub runs
 `./mvnw verify` on Java 21 with Docker available for Testcontainers and runs Trivy
 against the repository for high and critical vulnerabilities and exposed secrets.
-The Maven skeleton has no test classes yet. Future integration tests named
-`*IT` run through Failsafe during `verify`.
+Run both unit and integration tests locally with `.\mvnw.cmd verify` from the repository root with Docker Desktop running. Surefire runs unit tests and Failsafe runs the `*IT` integration tests.
 
 SonarQube Cloud runs its automatic analysis separately and reports
 **SonarCloud Code Analysis** on the pull request. Automatic analysis does not
