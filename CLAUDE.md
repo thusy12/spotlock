@@ -80,7 +80,18 @@ spotlock/
 
 ## Commands
 
-To be filled in during phase 1 (build, test, run locally, deploy).
+Run from the repository root on Windows with Java 21 and Docker Desktop.
+
+| Goal | PowerShell command |
+|---|---|
+| Start the infrastructure | `docker compose --env-file .env -f infra/docker-compose.yml --profile infra up -d --wait` |
+| Check infrastructure health | `docker compose --env-file .env -f infra/docker-compose.yml --profile infra ps` |
+| Build and run all tests | `.\mvnw.cmd verify` |
+| Verify booking and the shared events module | `.\mvnw.cmd -pl services/booking-service -am verify` |
+| Verify the gateway alone | `.\mvnw.cmd -pl services/gateway verify` |
+
+See [README.md](README.md#run-the-booking-api-through-the-gateway) for local
+service startup and the Swagger UI URL. Linux CI uses `./mvnw verify`.
 
 ## Definition of done (every feature)
 
