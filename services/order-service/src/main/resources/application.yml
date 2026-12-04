@@ -1,0 +1,16 @@
+server:
+  port: ${ORDER_PORT:8083}
+
+spring:
+  datasource:
+    url: ${ORDER_DB_URL:jdbc:postgresql://localhost:15432/spotlock_order}
+    username: ${ORDER_DB_USER:spotlock}
+    password: ${ORDER_DB_PASSWORD:${POSTGRES_PASSWORD}}
+  mvc:
+    problemdetails:
+      enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${SPOTLOCK_ISSUER_URI:http://localhost:8081/realms/spotlock}
