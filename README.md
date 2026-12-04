@@ -51,7 +51,7 @@ Keycloak skips startup import when the realm already exists.
 
 ## Run the booking API through the gateway
 
-Start the supporting services above, then build the two runnable JARs from the repository root.
+Start the supporting services above, then build the JARs from the repository root.
 
 ```powershell
 .\mvnw.cmd -DskipTests package
@@ -82,6 +82,22 @@ The gateway defaults to http://localhost:5173 for browser access. Set
 `SPOTLOCK_GATEWAY_ALLOWED_ORIGINS` to a comma-separated list for other local origins.
 Redis limits requests per authenticated user or direct peer address for anonymous requests.
 The defaults are 20 requests per second and a burst of 40.
+
+## Run the order service locally
+
+Start the supporting services above and create the order database once per local PostgreSQL volume.
+
+```powershell
+docker compose --env-file .env -f infra/docker-compose.yml --profile infra exec postgres psql -U spotlock -d postgres -c 'CREATE DATABASE spotlock_order;'
+```
+
+Load `POSTGRES_PASSWORD` into the PowerShell environment as shown for the booking service, then run the order service from the repository root.
+
+```powershell
+.\mvnw.cmd -pl services/order-service spring-boot:run
+```
+
+The service listens on port `8083` and Flyway creates the order outbox table at startup. Order endpoints are planned for the next step.
 
 ## What the booking core supports
 
