@@ -1,0 +1,87 @@
+package dev.spotlock.order.checkout;
+
+import java.math.BigDecimal;
+import java.net.URI;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.UUID;
+
+import dev.spotlock.order.domain.OrderStatus;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+class CheckoutController {
+    private final BookingHoldClient booking;
+    private final OrderStore orders;
+
+    CheckoutController(BookingHoldClient booking, OrderStore orders) {
+        this.booking = booking;
+        this.orders = orders;
+    }
+
+    @PostMapping("/public/orders")
+    ResponseEntity<Order> create(@Valid @RequestBody Request request) {
+        try {
+            var hold = booking.find(request.holdId());
+            var lines = snapshot(hold, request.tiers());
+            BigDecimal subtotal = lines.stream().map(Line::total).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal fees = BigDecimal.ZERO.setScale(2);
+            var order = new Order(UUID.randomUUID(), request.holdId(), OrderStatus.PENDING_PAYMENT,
+                    hold.quantity(), hold.expiresAt(), lines.getFirst().currency(), lines, subtotal, fees, subtotal.add(fees));
+            orders.insert(hold, request.customer(), order);
+            return ResponseEntity.created(URI.create("/public/orders/" + order.id())).body(order);
+        } catch (CheckoutException exception) {
+            throw switch (exception.reason()) {
+                case HOLD_UNAVAILABLE -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Active hold not found.");
+                case BOOKING_UNAVAILABLE -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Hold validation is temporarily unavailable.");
+                case INVALID_TIERS -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select valid price tiers in one currency matching the held quantity.");
+                case ORDER_EXISTS -> new ResponseStatusException(HttpStatus.CONFLICT, "An order already exists for this hold.");
+            };
+        }
+    }
+
+    static List<Line> snapshot(BookingHoldClient.Hold hold, List<TierRequest> selections) {
+        if (selections.stream().mapToLong(TierRequest::quantity).sum() != hold.quantity()) {
+            throw new CheckoutException(CheckoutException.Reason.INVALID_TIERS);
+        }
+        var lines = new ArrayList<Line>();
+        var selectedNames = new HashSet<String>();
+        for (var selection : selections) {
+            String name = selection.name().trim();
+            var matching = hold.priceTiers().stream().filter(tier -> tier.name().equals(name)).toList();
+            if (!selectedNames.add(name) || matching.size() != 1) {
+                throw new CheckoutException(CheckoutException.Reason.INVALID_TIERS);
+            }
+            var price = matching.getFirst().price();
+            if (!lines.isEmpty() && !lines.getFirst().currency().equals(price.currency())) {
+                throw new CheckoutException(CheckoutException.Reason.INVALID_TIERS);
+            }
+            lines.add(new Line(name, selection.quantity(), price.amount(), price.currency(),
+                    price.amount().multiply(BigDecimal.valueOf(selection.quantity()))));
+        }
+        return List.copyOf(lines);
+    }
+
+    record Request(@NotNull UUID holdId, @NotNull @Valid Customer customer,
+                   @NotEmpty @Size(max = 100) List<@NotNull @Valid TierRequest> tiers) {}
+    record Customer(@NotBlank @Size(max = 200) String name,
+                    @NotBlank @Email @Size(max = 254) String email, @Size(max = 50) String phone) {}
+    record TierRequest(@NotBlank String name, @Positive int quantity) {}
+    record Line(String name, int quantity, BigDecimal unitPrice, String currency, BigDecimal total) {}
+    record Order(UUID id, UUID holdId, OrderStatus status, int quantity, Instant holdExpiresAt,
+                 String currency, List<Line> tiers, BigDecimal subtotal, BigDecimal fees, BigDecimal total) {}
+}

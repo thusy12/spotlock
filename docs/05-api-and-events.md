@@ -110,6 +110,8 @@ window after the venue's local midnight.
 
 ## order-service
 
+Checkout currently returns `201 Created` with a `PENDING_PAYMENT` order. The holder submits customer name, email, optional phone, and tier selections as `{name, quantity}`. The order service uses booking's prices, requires one currency, and stores the resulting tier and total snapshot. Missing or expired holds return `404`, duplicate orders return `409`, and an unavailable hold validation service returns `503`. The payment client secret is a later addition.
+
 | Method | Path | Who | Purpose | Req IDs |
 |---|---|---|---|---|
 | POST | `/public/orders` | holder | Create order from hold `{ holdId, customer, tiers[] }` → payment client secret | BKG-1, PAY-1 |

@@ -44,6 +44,7 @@ class GatewayRoutingIT {
         properties.add("spring.data.redis.host", REDIS::getHost);
         properties.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
         properties.add("SPOTLOCK_BOOKING_URL", () -> "http://127.0.0.1:" + BOOKING.getAddress().getPort());
+        properties.add("SPOTLOCK_ORDER_URL", () -> "http://127.0.0.1:" + BOOKING.getAddress().getPort());
     }
 
     @LocalServerPort private int port;
@@ -73,6 +74,9 @@ class GatewayRoutingIT {
         assertThat(response.headers().firstValue("X-Correlation-Id")).contains("demo-trace");
         assertThat(send(request("/public/demo/offerings")).statusCode()).isEqualTo(429);
         assertThat(send(request("/booking/v3/api-docs")).body()).startsWith("/v3/api-docs|");
+        assertThat(send(request("/public/orders").POST(HttpRequest.BodyPublishers.ofString("{}"))).body())
+                .startsWith("/public/orders|");
+        assertThat(send(request("/internal/holds/" + java.util.UUID.randomUUID())).statusCode()).isEqualTo(401);
     }
 
     private HttpRequest.Builder request(String path) {

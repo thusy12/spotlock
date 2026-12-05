@@ -27,7 +27,7 @@ class GatewaySecurity {
                         .pathMatchers(HttpMethod.GET, "/public/*/offerings", "/public/*/offerings/*/availability",
                                 "/booking/v3/api-docs", "/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml",
                                 "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
-                        .pathMatchers(HttpMethod.POST, "/public/*/holds").permitAll()
+                        .pathMatchers(HttpMethod.POST, "/public/*/holds", "/public/orders").permitAll()
                         .pathMatchers("/tenant", "/tenants", "/venues", "/venues/**", "/offerings",
                                 "/offerings/**", "/slots", "/slots/**").authenticated()
                         .anyExchange().denyAll())

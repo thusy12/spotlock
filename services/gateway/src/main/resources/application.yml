@@ -33,6 +33,18 @@ spring:
                 - Path=/booking/v3/api-docs
               filters:
                 - StripPrefix=1
+            - id: order-checkout
+              uri: ${SPOTLOCK_ORDER_URL:http://localhost:8083}
+              predicates:
+                - Path=/public/orders
+                - Method=POST
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: '#{@gatewayKeyResolver}'
+                    redis-rate-limiter.replenishRate: ${SPOTLOCK_RATE_PER_SECOND:20}
+                    redis-rate-limiter.burstCapacity: ${SPOTLOCK_RATE_BURST:40}
+                    redis-rate-limiter.requestedTokens: ${SPOTLOCK_RATE_REQUESTED_TOKENS:1}
 
 springdoc:
   swagger-ui:
