@@ -28,7 +28,7 @@ public class BookingSecurity {
     SecurityFilterChain bookingFilterChain(HttpSecurity http) throws Exception {
         var bearerEntryPoint = new BearerTokenAuthenticationEntryPoint();
         var jwtConverter = new JwtAuthenticationConverter();
-        jwtConverter.setJwtGrantedAuthoritiesConverter(BookingSecurity::staffAuthorities);
+        jwtConverter.setJwtGrantedAuthoritiesConverter(BookingSecurity::authorities);
 
         http
                 .csrf(AbstractHttpConfigurer::disable)
@@ -38,6 +38,7 @@ public class BookingSecurity {
                         .requestMatchers(HttpMethod.GET, "/public/{tenantSlug}/offerings",
                                 "/public/{tenantSlug}/offerings/{id}/availability").permitAll()
                         .requestMatchers(HttpMethod.POST, "/public/{tenantSlug}/holds").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/internal/holds/{id}").hasAuthority("CHECKOUT_HOLD_READ")
                         .requestMatchers("/tenant", "/tenant/**", "/tenants").hasRole("OWNER")
                         .requestMatchers(HttpMethod.GET, "/slots", "/slots/**").hasAnyRole("OWNER", "MANAGER", "STAFF")
                         .requestMatchers("/venues", "/venues/**", "/resources", "/resources/**",
@@ -53,7 +54,11 @@ public class BookingSecurity {
         return http.build();
     }
 
-    private static Collection<GrantedAuthority> staffAuthorities(Jwt jwt) {
+    private static Collection<GrantedAuthority> authorities(Jwt jwt) {
+        if ("order-service".equals(jwt.getClaims().get("azp"))
+                && jwt.getAudience() != null && jwt.getAudience().contains("booking-service")) {
+            return List.of(new SimpleGrantedAuthority("CHECKOUT_HOLD_READ"));
+        }
         if (!"spotlock-web".equals(jwt.getClaims().get("azp")) || TenantContext.from(jwt).isEmpty()
                 || !(jwt.getClaims().get("realm_access") instanceof Map<?, ?> realmAccess)
                 || !(realmAccess.get("roles") instanceof Collection<?> roles)) {

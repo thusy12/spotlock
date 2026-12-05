@@ -91,13 +91,25 @@ Start the supporting services above and create the order database once per local
 docker compose --env-file .env -f infra/docker-compose.yml --profile infra exec postgres psql -U spotlock -d postgres -c 'CREATE DATABASE spotlock_order;'
 ```
 
-Load `POSTGRES_PASSWORD` into the PowerShell environment as shown for the booking service, then run the order service from the repository root.
+Load `POSTGRES_PASSWORD` into the PowerShell environment as shown for the booking service. In Keycloak, copy the `order-service` client secret from its Credentials tab into the local `SPOTLOCK_ORDER_CLIENT_SECRET` environment variable. For an existing realm, add an Audience mapper to the client's dedicated scope with included client audience `booking-service` and enable it for access tokens. A fresh realm import already includes this mapper. Keep the secret out of Git.
+
+Start booking so it applies its latest migration, then run the order service from the repository root.
 
 ```powershell
 .\mvnw.cmd -pl services/order-service spring-boot:run
 ```
 
-The service listens on port `8083` and Flyway creates the order outbox table at startup. Order endpoints are planned for the next step.
+With the gateway running, send checkout requests to `POST http://localhost:8080/public/orders`. Use the ID from a successful hold response and select tier names from that offering. The selected quantities must add up to the held quantity.
+
+```json
+{
+  "holdId": "00000000-0000-4000-8000-000000000001",
+  "customer": {"name": "Demo Customer", "email": "customer@example.com"},
+  "tiers": [{"name": "Standard", "quantity": 1}]
+}
+```
+
+Replace the example ID with your active hold ID. The response contains a `PENDING_PAYMENT` order with a price snapshot, subtotal, fees and total. Fees are zero until a fee policy is introduced. The booking service validates the hold using a service token. Payment is a later step.
 
 ## What the booking core supports
 

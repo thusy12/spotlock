@@ -292,6 +292,26 @@ class TenantVenueIsolationIT {
             assertThat(jdbc.queryForObject("SELECT count(*) FROM booking_hold WHERE tenant_id = ? AND slot_id = ?",
                     Long.class, tenant, retrySlot)).isEqualTo(1L);
         }
+
+        var holdId = jdbc.queryForObject("SELECT id FROM booking_hold WHERE tenant_id = ? AND slot_id = ?",
+                UUID.class, tenant, retrySlot);
+        var lookup = "/internal/holds/" + holdId;
+        when(decoder.decode("checkout-service")).thenReturn(Jwt.withTokenValue("checkout-service")
+                .header("alg", "RS256").subject("service-account-order-service")
+                .claim("azp", "order-service").audience(List.of("booking-service")).build());
+        when(decoder.decode("wrong-audience")).thenReturn(Jwt.withTokenValue("wrong-audience")
+                .header("alg", "RS256").subject("service-account-order-service")
+                .claim("azp", "order-service").audience(List.of("other-service")).build());
+        mvc.perform(get(lookup)).andExpect(status().isUnauthorized());
+        mvc.perform(get(lookup).header("Authorization", "Bearer hold-owner")).andExpect(status().isForbidden());
+        mvc.perform(get(lookup).header("Authorization", "Bearer wrong-audience")).andExpect(status().isForbidden());
+        mvc.perform(get(lookup).header("Authorization", "Bearer checkout-service"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tenantId").value(tenant.toString()))
+                .andExpect(jsonPath("$.quantity").value(2));
+        jdbc.update("UPDATE booking_hold SET expires_at = clock_timestamp() WHERE tenant_id = ? AND id = ?",
+                tenant, holdId);
+        mvc.perform(get(lookup).header("Authorization", "Bearer checkout-service")).andExpect(status().isNotFound());
     }
 
     private HoldAttempt attemptHold(String path, UUID slot, String key, int quantity) throws Exception {
