@@ -110,7 +110,9 @@ window after the venue's local midnight.
 
 ## order-service
 
-Checkout currently returns `201 Created` with a `PENDING_PAYMENT` order. The holder submits customer name, email, optional phone, and tier selections as `{name, quantity}`. The order service uses booking's prices, requires one currency, and stores the resulting tier and total snapshot. Missing or expired holds return `404`, duplicate orders return `409`, and an unavailable hold validation service returns `503`. The payment client secret is a later addition.
+Checkout returns `201 Created` with a price snapshot. The holder submits customer name, email, optional phone, and tier selections as `{name, quantity}`. The order service uses booking's prices and requires one currency. A paid order stays `PENDING_PAYMENT` and includes a Stripe test-mode `clientSecret`. A zero-total order is immediately `CONFIRMED` with no PaymentIntent. Webhook confirmation and the inventory conversion are subsequent milestones.
+
+While the hold is active, repeating the same checkout resumes the saved order and uses its original prices and Stripe idempotency key. Missing or expired holds return `404`, checkout with different customer details or tiers for the same hold returns `409`, and unavailable hold validation or payment initiation returns `503`.
 
 | Method | Path | Who | Purpose | Req IDs |
 |---|---|---|---|---|

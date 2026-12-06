@@ -15,10 +15,14 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import dev.spotlock.order.payment.PaymentGateway;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 
 @SpringBootTest
 @Testcontainers
@@ -36,6 +40,7 @@ class CheckoutOrderIT {
     @Autowired private CheckoutController checkout;
     @Autowired private JdbcTemplate jdbc;
     @MockitoBean private BookingHoldClient booking;
+    @MockitoBean private PaymentGateway payments;
 
     @Test
     void storesAuthoritativePricesAndCreatesOnlyOneOrderForTheHold() {
@@ -48,20 +53,48 @@ class CheckoutOrderIT {
                 Instant.now().plusSeconds(120), List.of(new BookingHoldClient.PriceTier("Standard",
                 new BookingHoldClient.Price(new BigDecimal("12.50"), "LKR")))));
 
+        when(payments.createIntent(any(UUID.class), eq(new BigDecimal("25.00")), eq("LKR")))
+                .thenThrow(new PaymentGateway.Unavailable())
+                .thenReturn(new PaymentGateway.Intent("pi_test", "pi_test_secret"));
+        assertThatThrownBy(() -> checkout.create(request)).hasMessageContaining("503");
+        UUID originalId = jdbc.queryForObject("SELECT id FROM checkout_order WHERE hold_id = ?", UUID.class, holdId);
         var order = checkout.create(request).getBody();
         assertThat(order).isNotNull();
+        assertThat(order.id()).isEqualTo(originalId);
+        assertThat(order.clientSecret()).isEqualTo("pi_test_secret");
         assertThat(order.status().name()).isEqualTo("PENDING_PAYMENT");
         assertThat(order.total()).isEqualByComparingTo("25.00");
         assertThat(jdbc.queryForMap("""
-                SELECT tenant_id, status, tier_snapshot -> 0 ->> 'unitPrice' AS unit_price
+                SELECT tenant_id, status, payment_intent_id, tier_snapshot -> 0 ->> 'unitPrice' AS unit_price
                 FROM checkout_order WHERE hold_id = ?
                 """, holdId)).containsEntry("tenant_id", tenantId)
                 .containsEntry("status", "PENDING_PAYMENT")
+                .containsEntry("payment_intent_id", "pi_test")
                 .containsEntry("unit_price", "12.50");
-        assertThatThrownBy(() -> checkout.create(request))
+        var differentCustomer = new CheckoutController.Request(holdId,
+                new CheckoutController.Customer("Grace", "grace@example.com", null), request.tiers());
+        assertThatThrownBy(() -> checkout.create(differentCustomer))
                 .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
                 .hasMessageContaining("409");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM checkout_order WHERE hold_id = ?",
                 Long.class, holdId)).isEqualTo(1L);
+    }
+
+    @Test
+    void confirmsFreeOrderWithoutCallingStripe() {
+        var holdId = UUID.randomUUID();
+        when(booking.find(holdId)).thenReturn(new BookingHoldClient.Hold(UUID.randomUUID(), UUID.randomUUID(), 1,
+                Instant.now().plusSeconds(120), List.of(new BookingHoldClient.PriceTier("Free",
+                new BookingHoldClient.Price(new BigDecimal("0.00"), "LKR")))));
+        var request = new CheckoutController.Request(holdId,
+                new CheckoutController.Customer("Ada", "ada@example.com", null),
+                List.of(new CheckoutController.TierRequest("Free", 1)));
+
+        var order = checkout.create(request).getBody();
+        assertThat(order).isNotNull();
+        assertThat(order.clientSecret()).isNull();
+        assertThat(jdbc.queryForObject("SELECT status FROM checkout_order WHERE id = ?", String.class, order.id()))
+                .isEqualTo("CONFIRMED");
+        verifyNoInteractions(payments);
     }
 }

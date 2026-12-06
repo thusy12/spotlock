@@ -19,3 +19,6 @@ spotlock:
   booking:
     url: ${SPOTLOCK_BOOKING_URL:http://localhost:8082}
     client-secret: ${SPOTLOCK_ORDER_CLIENT_SECRET:}
+  stripe:
+    test-key: ${SPOTLOCK_STRIPE_TEST_KEY:}
+    base-url: https://api.stripe.com

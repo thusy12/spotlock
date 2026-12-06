@@ -109,7 +109,7 @@ With the gateway running, send checkout requests to `POST http://localhost:8080/
 }
 ```
 
-Replace the example ID with your active hold ID. The response contains a `PENDING_PAYMENT` order with a price snapshot, subtotal, fees and total. Fees are zero until a fee policy is introduced. The booking service validates the hold using a service token. Payment is a later step.
+Replace the example ID with your active hold ID. Before starting order-service, set `SPOTLOCK_STRIPE_TEST_KEY` locally to your Stripe sandbox secret key. Keep it out of Git. Paid checkout returns a `PENDING_PAYMENT` order and a Stripe `clientSecret`. A zero-total order returns `CONFIRMED` and needs no Stripe configuration. The response contains the price snapshot, subtotal, fees and total. Fees are currently zero.
 
 ## What the booking core supports
 
