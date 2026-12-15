@@ -110,7 +110,7 @@ window after the venue's local midnight.
 
 ## order-service
 
-Checkout returns `201 Created` with a price snapshot. The holder submits customer name, email, optional phone, and tier selections as `{name, quantity}`. The order service uses booking's prices and requires one currency. A paid order stays `PENDING_PAYMENT` and includes a Stripe test-mode `clientSecret`. A zero-total order is immediately `CONFIRMED` with no PaymentIntent. Webhook confirmation and the inventory conversion are subsequent milestones.
+Checkout returns `201 Created` with a price snapshot. The holder submits customer name, email, optional phone, and tier selections as `{name, quantity}`. The order service uses booking's prices and requires one currency. A paid order stays `PENDING_PAYMENT` and includes a Stripe test-mode `clientSecret`. A zero-total order is immediately `CONFIRMED` with no PaymentIntent. A signed Stripe test-mode payment_intent.succeeded event confirms the pending order only while its hold is active. Inventory conversion is a subsequent milestone.
 
 While the hold is active, repeating the same checkout resumes the saved order and uses its original prices and Stripe idempotency key. Missing or expired holds return `404`, checkout with different customer details or tiers for the same hold returns `409`, and unavailable hold validation or payment initiation returns `503`.
 

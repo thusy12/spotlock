@@ -22,3 +22,4 @@ spotlock:
   stripe:
     test-key: ${SPOTLOCK_STRIPE_TEST_KEY:}
     base-url: https://api.stripe.com
+    webhook-secret: ${SPOTLOCK_STRIPE_WEBHOOK_SECRET:}

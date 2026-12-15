@@ -62,7 +62,7 @@ class StripePaymentGateway implements PaymentGateway {
         }
     }
 
-    private static long minorUnits(BigDecimal total, String currency) {
+    static long minorUnits(BigDecimal total, String currency) {
         try {
             // Stripe requires ISK and UGX charges to be whole units encoded with two decimals.
             var amount = ("ISK".equals(currency) || "UGX".equals(currency)) ? total.setScale(0) : total;
