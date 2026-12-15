@@ -1,7 +1,7 @@
 package dev.spotlock.order.checkout;
 
 class CheckoutException extends RuntimeException {
-    enum Reason { HOLD_UNAVAILABLE, BOOKING_UNAVAILABLE, INVALID_TIERS, ORDER_EXISTS }
+    enum Reason { HOLD_UNAVAILABLE, BOOKING_UNAVAILABLE, INVALID_TIERS, ORDER_EXISTS, PAYMENT_CONFLICT }
 
     private final Reason reason;
 

@@ -1,14 +1,26 @@
 package dev.spotlock.order.checkout;
 
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
+import dev.spotlock.order.checkout.CheckoutController.Customer;
+import dev.spotlock.order.checkout.CheckoutController.Line;
+import dev.spotlock.order.checkout.CheckoutController.Order;
+import dev.spotlock.order.checkout.CheckoutController.Request;
+import dev.spotlock.order.checkout.CheckoutController.TierRequest;
+import dev.spotlock.order.domain.OrderStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 @Repository
 class OrderStore {
+    private static final TypeReference<List<Line>> TIER_SNAPSHOT = new TypeReference<>() {};
     private final JdbcTemplate jdbc;
     private final JsonMapper json;
 
@@ -17,11 +29,16 @@ class OrderStore {
         this.json = json;
     }
 
+    @Transactional(readOnly = true)
+    public Optional<Order> find(UUID tenant, Request request) {
+        scope(tenant);
+        return findWithinTenant(tenant, request);
+    }
+
     @Transactional
-    public void insert(BookingHoldClient.Hold hold, CheckoutController.Customer customer,
-                       CheckoutController.Order order) {
-        jdbc.execute("SET LOCAL ROLE spotlock_order_runtime");
-        jdbc.queryForObject("SELECT set_config('spotlock.tenant_id', ?, true)", String.class, hold.tenantId().toString());
+    public Order insertOrResume(BookingHoldClient.Hold hold, Request request, Order order) {
+        scope(hold.tenantId());
+        var customer = request.customer();
         var expiresAt = hold.expiresAt().atOffset(ZoneOffset.UTC);
         int inserted = jdbc.update("""
                 INSERT INTO checkout_order (id, tenant_id, hold_id, slot_id, hold_expires_at, status,
@@ -32,11 +49,71 @@ class OrderStore {
                 """, order.id(), hold.tenantId(), order.holdId(), hold.slotId(), expiresAt, order.status().name(),
                 customer.name().trim(), customer.email().trim(), customer.phone(), order.currency(),
                 order.subtotal(), order.fees(), order.total(), json.writeValueAsString(order.tiers()), expiresAt);
-        if (inserted == 0) {
-            boolean expired = Boolean.TRUE.equals(jdbc.queryForObject("SELECT ? <= clock_timestamp()",
-                    Boolean.class, expiresAt));
-            throw new CheckoutException(expired ? CheckoutException.Reason.HOLD_UNAVAILABLE
-                    : CheckoutException.Reason.ORDER_EXISTS);
+        if (inserted == 1) {
+            return order;
         }
+        return findWithinTenant(hold.tenantId(), request).orElseThrow(() ->
+                new CheckoutException(CheckoutException.Reason.HOLD_UNAVAILABLE));
+    }
+
+    @Transactional
+    public void attachPaymentIntent(UUID tenant, UUID orderId, String intentId) {
+        scope(tenant);
+        int updated = jdbc.update("""
+                UPDATE checkout_order SET payment_intent_id = ?
+                WHERE tenant_id = ? AND id = ? AND status = 'PENDING_PAYMENT'
+                    AND hold_expires_at > clock_timestamp()
+                    AND (payment_intent_id IS NULL OR payment_intent_id = ?)
+                """, intentId, tenant, orderId, intentId);
+        if (updated == 0) {
+            throw new CheckoutException(CheckoutException.Reason.PAYMENT_CONFLICT);
+        }
+    }
+
+    @Transactional
+    public void confirmFree(UUID tenant, UUID orderId) {
+        scope(tenant);
+        int updated = jdbc.update("""
+                UPDATE checkout_order SET status = 'CONFIRMED'
+                WHERE tenant_id = ? AND id = ? AND status IN ('PENDING_PAYMENT', 'CONFIRMED')
+                    AND hold_expires_at > clock_timestamp() AND total = 0 AND payment_intent_id IS NULL
+                """, tenant, orderId);
+        if (updated == 0) {
+            throw new CheckoutException(CheckoutException.Reason.PAYMENT_CONFLICT);
+        }
+    }
+
+    private Optional<Order> findWithinTenant(UUID tenant, Request request) {
+        return jdbc.query("""
+                SELECT id, hold_expires_at, status, customer_name, customer_email, customer_phone,
+                       currency, subtotal, fees, total, tier_snapshot, hold_expires_at > clock_timestamp() AS active
+                FROM checkout_order WHERE tenant_id = ? AND hold_id = ?
+                """, (row, index) -> {
+            if (!row.getBoolean("active")) {
+                throw new CheckoutException(CheckoutException.Reason.HOLD_UNAVAILABLE);
+            }
+            var customer = new Customer(request.customer().name().trim(), request.customer().email().trim(),
+                    request.customer().phone());
+            var savedCustomer = new Customer(row.getString("customer_name"), row.getString("customer_email"),
+                    row.getString("customer_phone"));
+            List<Line> lines = json.readValue(row.getString("tier_snapshot"), TIER_SNAPSHOT);
+            var savedSelections = lines.stream().map(line -> new TierRequest(line.name(), line.quantity())).toList();
+            var status = OrderStatus.valueOf(row.getString("status"));
+            if (!customer.equals(savedCustomer)
+                    || !CheckoutController.normalizedSelections(request.tiers())
+                            .equals(CheckoutController.normalizedSelections(savedSelections))
+                    || (status != OrderStatus.PENDING_PAYMENT && status != OrderStatus.CONFIRMED)) {
+                throw new CheckoutException(CheckoutException.Reason.ORDER_EXISTS);
+            }
+            int quantity = lines.stream().mapToInt(Line::quantity).sum();
+            return new Order(row.getObject("id", UUID.class), request.holdId(), status, quantity,
+                    row.getObject("hold_expires_at", OffsetDateTime.class).toInstant(), row.getString("currency"),
+                    lines, row.getBigDecimal("subtotal"), row.getBigDecimal("fees"), row.getBigDecimal("total"), null);
+        }, tenant, request.holdId()).stream().findFirst();
+    }
+
+    private void scope(UUID tenant) {
+        jdbc.execute("SET LOCAL ROLE spotlock_order_runtime");
+        jdbc.queryForObject("SELECT set_config('spotlock.tenant_id', ?, true)", String.class, tenant.toString());
     }
 }

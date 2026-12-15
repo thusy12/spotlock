@@ -109,7 +109,19 @@ With the gateway running, send checkout requests to `POST http://localhost:8080/
 }
 ```
 
-Replace the example ID with your active hold ID. The response contains a `PENDING_PAYMENT` order with a price snapshot, subtotal, fees and total. Fees are zero until a fee policy is introduced. The booking service validates the hold using a service token. Payment is a later step.
+Replace the example ID with your active hold ID. Before starting order-service, set `SPOTLOCK_STRIPE_TEST_KEY` locally to your Stripe sandbox secret key. Keep it out of Git. Paid checkout returns a `PENDING_PAYMENT` order and a Stripe `clientSecret`. A zero-total order returns `CONFIRMED` and needs no Stripe configuration. The response contains the price snapshot, subtotal, fees and total. Fees are currently zero.
+
+### Confirm a Stripe test payment locally
+
+Run `stripe listen --events payment_intent.succeeded --forward-to http://localhost:8083/webhooks/stripe`.
+Set `SPOTLOCK_STRIPE_WEBHOOK_SECRET` in the order-service environment to the signing secret printed by
+that listener, then start the service. Keep the listener open. Complete the actual checkout PaymentIntent
+in test mode before the hold expires. A generic Stripe fixture has no matching order.
+
+The endpoint verifies the raw request signature and a five-minute timestamp window. A matching order ID,
+PaymentIntent, currency and received amount are required. Successful deliveries and retries return 204.
+The event ID and order update commit together. Expired holds return 409 and remain unconfirmed.
+Automated refunds, booking inventory conversion and ticket issuance are separate milestones.
 
 ## What the booking core supports
 

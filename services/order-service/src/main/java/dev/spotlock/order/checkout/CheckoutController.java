@@ -4,11 +4,14 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import dev.spotlock.order.domain.OrderStatus;
+import dev.spotlock.order.payment.PaymentGateway;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -27,31 +30,61 @@ import org.springframework.web.server.ResponseStatusException;
 class CheckoutController {
     private final BookingHoldClient booking;
     private final OrderStore orders;
+    private final PaymentGateway payments;
 
-    CheckoutController(BookingHoldClient booking, OrderStore orders) {
+    CheckoutController(BookingHoldClient booking, OrderStore orders, PaymentGateway payments) {
         this.booking = booking;
         this.orders = orders;
+        this.payments = payments;
     }
 
     @PostMapping("/public/orders")
     ResponseEntity<Order> create(@Valid @RequestBody Request request) {
         try {
             var hold = booking.find(request.holdId());
-            var lines = snapshot(hold, request.tiers());
-            BigDecimal subtotal = lines.stream().map(Line::total).reduce(BigDecimal.ZERO, BigDecimal::add);
-            BigDecimal fees = BigDecimal.ZERO.setScale(2);
-            var order = new Order(UUID.randomUUID(), request.holdId(), OrderStatus.PENDING_PAYMENT,
-                    hold.quantity(), hold.expiresAt(), lines.getFirst().currency(), lines, subtotal, fees, subtotal.add(fees));
-            orders.insert(hold, request.customer(), order);
-            return ResponseEntity.created(URI.create("/public/orders/" + order.id())).body(order);
+            var order = orders.find(hold.tenantId(), request).orElseGet(() -> createOrder(hold, request));
+            if (order.status() == OrderStatus.PENDING_PAYMENT) {
+                if (order.total().signum() == 0) {
+                    var confirmed = order.status().transitionTo(OrderStatus.CONFIRMED);
+                    orders.confirmFree(hold.tenantId(), order.id());
+                    order = order.withPayment(confirmed, null);
+                } else {
+                    var intent = payments.createIntent(order.id(), order.total(), order.currency());
+                    orders.attachPaymentIntent(hold.tenantId(), order.id(), intent.id());
+                    order = order.withPayment(order.status(), intent.clientSecret());
+                }
+            }
+            return ResponseEntity.created(URI.create("/public/orders/" + order.id()))
+                    .cacheControl(org.springframework.http.CacheControl.noStore()).body(order);
+        } catch (PaymentGateway.InvalidAmount exception) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "Order amount cannot be charged in this currency.");
+        } catch (PaymentGateway.Unavailable exception) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Payment initiation is temporarily unavailable.");
         } catch (CheckoutException exception) {
             throw switch (exception.reason()) {
                 case HOLD_UNAVAILABLE -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Active hold not found.");
                 case BOOKING_UNAVAILABLE -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Hold validation is temporarily unavailable.");
                 case INVALID_TIERS -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select valid price tiers in one currency matching the held quantity.");
                 case ORDER_EXISTS -> new ResponseStatusException(HttpStatus.CONFLICT, "An order already exists for this hold.");
+                case PAYMENT_CONFLICT -> new ResponseStatusException(HttpStatus.CONFLICT, "The order is no longer eligible for this payment.");
             };
         }
+    }
+
+    private Order createOrder(BookingHoldClient.Hold hold, Request request) {
+        var lines = snapshot(hold, request.tiers());
+        BigDecimal subtotal = lines.stream().map(Line::total).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal fees = BigDecimal.ZERO.setScale(2);
+        var status = subtotal.signum() == 0 ? OrderStatus.PENDING_PAYMENT.transitionTo(OrderStatus.CONFIRMED)
+                : OrderStatus.PENDING_PAYMENT;
+        var order = new Order(UUID.randomUUID(), request.holdId(), status, hold.quantity(), hold.expiresAt(),
+                lines.getFirst().currency(), lines, subtotal, fees, subtotal.add(fees), null);
+        return orders.insertOrResume(hold, request, order);
+    }
+
+    static List<TierRequest> normalizedSelections(List<TierRequest> selections) {
+        return selections.stream().map(tier -> new TierRequest(tier.name().trim(), tier.quantity()))
+                .sorted(Comparator.comparing(TierRequest::name)).toList();
     }
 
     static List<Line> snapshot(BookingHoldClient.Hold hold, List<TierRequest> selections) {
@@ -83,5 +116,11 @@ class CheckoutController {
     record TierRequest(@NotBlank String name, @Positive int quantity) {}
     record Line(String name, int quantity, BigDecimal unitPrice, String currency, BigDecimal total) {}
     record Order(UUID id, UUID holdId, OrderStatus status, int quantity, Instant holdExpiresAt,
-                 String currency, List<Line> tiers, BigDecimal subtotal, BigDecimal fees, BigDecimal total) {}
+                 String currency, List<Line> tiers, BigDecimal subtotal, BigDecimal fees, BigDecimal total,
+                 @JsonInclude(JsonInclude.Include.NON_NULL) String clientSecret) {
+        Order withPayment(OrderStatus status, String clientSecret) {
+            return new Order(id, holdId, status, quantity, holdExpiresAt, currency, tiers, subtotal, fees, total,
+                    clientSecret);
+        }
+    }
 }
