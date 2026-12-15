@@ -96,7 +96,7 @@ Load `POSTGRES_PASSWORD` into the PowerShell environment as shown for the bookin
 Start booking so it applies its latest migration, then run the order service from the repository root.
 
 ```powershell
-.\mvnw.cmd -pl services/order-service spring-boot:run
+java -jar services/order-service/target/order-service-0.1.0-SNAPSHOT.jar
 ```
 
 With the gateway running, send checkout requests to `POST http://localhost:8080/public/orders`. Use the ID from a successful hold response and select tier names from that offering. The selected quantities must add up to the held quantity.
@@ -121,7 +121,7 @@ in test mode before the hold expires. A generic Stripe fixture has no matching o
 The endpoint verifies the raw request signature and a five-minute timestamp window. A matching order ID,
 PaymentIntent, currency and received amount are required. Successful deliveries and retries return 204.
 The event ID and order update commit together. Expired holds return 409 and remain unconfirmed.
-Automated refunds, booking inventory conversion and ticket issuance are separate milestones.
+Kafka delivers the confirmation to booking. Automated refunds and ticket issuance are separate milestones.
 
 ## What the booking core supports
 
@@ -129,8 +129,11 @@ Automated refunds, booking inventory conversion and ticket issuance are separate
 - Customers can browse published classes and timed-entry offerings, see how many spots remain, and reserve temporary holds. The concurrency test checks that exactly 50 of 1,000 requests can reserve a spot when capacity is 50.
 - Saving a hold also saves a pending event in PostgreSQL. The outbox publisher delivers it to Kafka after the transaction commits.
 
-Self-service signup, the checkout flow, and automatic hold release are still
-ahead. Hold responses include a deadline so the checkout flow can use it later.
+Free and paid confirmations save an order event in the same transaction. Booking moves held spots to sold
+only when the matching hold is active and unexpired. Every 500 ms the expiry job checks up to 100
+due holds, releases their capacity and queues one hold.expired event per hold. Repeated delivery or a
+second sweep cannot change the same hold twice. An order confirmation arriving after the deadline cannot
+reclaim released capacity. Handling the refund in that case remains follow-up work.
 
 ## Pull request checks
 

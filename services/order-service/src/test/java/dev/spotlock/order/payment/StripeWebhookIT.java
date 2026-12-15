@@ -23,7 +23,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-@SpringBootTest(properties = "spotlock.stripe.webhook-secret=whsec_fixture")
+@SpringBootTest(properties = {"spotlock.stripe.webhook-secret=whsec_fixture", "spotlock.outbox.enabled=false"})
 @Testcontainers
 class StripeWebhookIT {
     @Container
@@ -48,7 +48,7 @@ class StripeWebhookIT {
                 INSERT INTO checkout_order (id, tenant_id, hold_id, slot_id, hold_expires_at, status,
                     customer_name, customer_email, currency, subtotal, fees, total, tier_snapshot, payment_intent_id)
                 VALUES (?, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), now() + interval '5 minutes',
-                    'PENDING_PAYMENT', 'Ada', 'ada@example.com', 'LKR', 25, 0, 25, '[]', ?)
+                    'PENDING_PAYMENT', 'Ada', 'ada@example.com', 'LKR', 25, 0, 25, '[{"quantity":2}]', ?)
                 """, order, "pi_" + order);
         body = """
                 {"id":"evt_%1$s","type":"payment_intent.succeeded","livemode":false,
@@ -92,6 +92,10 @@ class StripeWebhookIT {
         var confirmed = jdbc.queryForObject(version, String.class, order);
         assertThat(deliver(body.replace("evt_", "evt_retry_"))).isEqualTo(204);
         assertThat(status(order)).isEqualTo("CONFIRMED");
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM order_outbox WHERE message_key = ? AND topic = 'orders'
+                    AND body->>'type' = 'order.confirmed' AND body->'payload'->>'quantity' = '2'
+                """, Integer.class, order.toString())).isOne();
         assertThat(jdbc.queryForObject(version, String.class, order)).isEqualTo(confirmed);
     }
 
@@ -128,6 +132,10 @@ class StripeWebhookIT {
             }
         }
         assertThat(status(order)).isEqualTo("CONFIRMED");
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM order_outbox WHERE message_key = ? AND topic = 'orders'
+                    AND body->>'type' = 'order.confirmed' AND body->'payload'->>'quantity' = '2'
+                """, Integer.class, order.toString())).isOne();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM processed_stripe_event WHERE event_id = ?",
                 Integer.class, "evt_" + order)).isOne();
     }

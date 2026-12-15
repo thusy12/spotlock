@@ -4,6 +4,10 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+
+import dev.spotlock.order.messaging.OrderPublisher;
+import org.springframework.kafka.core.KafkaTemplate;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,7 +28,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 
-@SpringBootTest
+@SpringBootTest(properties = {"spotlock.outbox.initial-delay=PT1H", "spring.kafka.admin.auto-create=false"})
 @Testcontainers
 class CheckoutOrderIT {
     @Container
@@ -41,6 +45,8 @@ class CheckoutOrderIT {
     @Autowired private JdbcTemplate jdbc;
     @MockitoBean private BookingHoldClient booking;
     @MockitoBean private PaymentGateway payments;
+    @MockitoBean private KafkaTemplate<String, String> kafka;
+    @Autowired private OrderPublisher publisher;
 
     @Test
     void storesAuthoritativePricesAndCreatesOnlyOneOrderForTheHold() {
@@ -95,6 +101,27 @@ class CheckoutOrderIT {
         assertThat(order.clientSecret()).isNull();
         assertThat(jdbc.queryForObject("SELECT status FROM checkout_order WHERE id = ?", String.class, order.id()))
                 .isEqualTo("CONFIRMED");
+        assertThat(checkout.create(request).getBody().id()).isEqualTo(order.id());
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM order_outbox WHERE message_key = ?
+                    AND body->'payload'->>'holdId' = ? AND body->>'type' = 'order.confirmed'
+                """, Integer.class, order.id().toString(), holdId.toString())).isOne();
         verifyNoInteractions(payments);
+
+        when(kafka.send(eq("orders"), eq(order.id().toString()), any(String.class)))
+                .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker offline")))
+                .thenReturn(CompletableFuture.completedFuture(null));
+        assertThatThrownBy(publisher::publishPending).isInstanceOf(IllegalStateException.class);
+        assertThat(published(order.id())).isFalse();
+        publisher.publishPending();
+        assertThat(published(order.id())).isTrue();
+        publisher.publishPending();
+        org.mockito.Mockito.verify(kafka, org.mockito.Mockito.times(2))
+                .send(eq("orders"), eq(order.id().toString()), any(String.class));
+    }
+
+    private boolean published(UUID order) {
+        return jdbc.queryForObject("SELECT published_at IS NOT NULL FROM order_outbox WHERE message_key = ?",
+                Boolean.class, order.toString());
     }
 }

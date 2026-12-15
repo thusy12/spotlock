@@ -2,6 +2,8 @@ package dev.spotlock.order.payment;
 
 import java.util.UUID;
 
+import dev.spotlock.order.messaging.OrderEvents;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -11,9 +13,11 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 class PaymentConfirmation {
     private final JdbcTemplate jdbc;
+    private final OrderEvents events;
 
-    PaymentConfirmation(JdbcTemplate jdbc) {
+    PaymentConfirmation(OrderEvents events, JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+        this.events = events;
     }
 
     @Transactional
@@ -53,6 +57,9 @@ class PaymentConfirmation {
                 """, Boolean.class, tenant, order, intent))) {
             // Leave late payments retryable until the compensation flow handles them.
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Order cannot accept payment.");
+        }
+        if (changed == 1) {
+            events.confirmed(tenant, order);
         }
         return changed == 1;
     }

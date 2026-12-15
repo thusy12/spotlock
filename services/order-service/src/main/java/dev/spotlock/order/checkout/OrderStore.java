@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import dev.spotlock.order.messaging.OrderEvents;
 import dev.spotlock.order.checkout.CheckoutController.Customer;
 import dev.spotlock.order.checkout.CheckoutController.Line;
 import dev.spotlock.order.checkout.CheckoutController.Order;
@@ -22,10 +23,12 @@ import tools.jackson.databind.json.JsonMapper;
 class OrderStore {
     private static final TypeReference<List<Line>> TIER_SNAPSHOT = new TypeReference<>() {};
     private final JdbcTemplate jdbc;
+    private final OrderEvents events;
     private final JsonMapper json;
 
-    OrderStore(JdbcTemplate jdbc, JsonMapper json) {
+    OrderStore(OrderEvents events, JdbcTemplate jdbc, JsonMapper json) {
         this.jdbc = jdbc;
+        this.events = events;
         this.json = json;
     }
 
@@ -50,6 +53,9 @@ class OrderStore {
                 customer.name().trim(), customer.email().trim(), customer.phone(), order.currency(),
                 order.subtotal(), order.fees(), order.total(), json.writeValueAsString(order.tiers()), expiresAt);
         if (inserted == 1) {
+            if (order.status() == OrderStatus.CONFIRMED) {
+                events.confirmed(hold.tenantId(), order.id());
+            }
             return order;
         }
         return findWithinTenant(hold.tenantId(), request).orElseThrow(() ->
@@ -75,10 +81,15 @@ class OrderStore {
         scope(tenant);
         int updated = jdbc.update("""
                 UPDATE checkout_order SET status = 'CONFIRMED'
-                WHERE tenant_id = ? AND id = ? AND status IN ('PENDING_PAYMENT', 'CONFIRMED')
+                WHERE tenant_id = ? AND id = ? AND status = 'PENDING_PAYMENT'
                     AND hold_expires_at > clock_timestamp() AND total = 0 AND payment_intent_id IS NULL
                 """, tenant, orderId);
-        if (updated == 0) {
+        if (updated == 1) {
+            events.confirmed(tenant, orderId);
+        } else if (!Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM checkout_order WHERE tenant_id = ? AND id = ?
+                    AND status = 'CONFIRMED' AND total = 0 AND payment_intent_id IS NULL)
+                """, Boolean.class, tenant, orderId))) {
             throw new CheckoutException(CheckoutException.Reason.PAYMENT_CONFLICT);
         }
     }

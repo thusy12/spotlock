@@ -9,6 +9,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 
 import dev.spotlock.booking.adapter.out.messaging.OutboxPublisher;
 import dev.spotlock.events.HoldCreated;
+import dev.spotlock.events.OrderConfirmed;
 
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(name = "spotlock.outbox.enabled", matchIfMissing = true)
@@ -22,6 +23,11 @@ class OutboxConfiguration {
     @Bean
     NewTopic bookingHoldsTopic() {
         return TopicBuilder.name(HoldCreated.TOPIC).partitions(1).replicas(1).build();
+    }
+
+    @Bean
+    NewTopic ordersTopic() {
+        return TopicBuilder.name(OrderConfirmed.TOPIC).partitions(1).replicas(1).build();
     }
 
     @Scheduled(fixedDelayString = "${spotlock.outbox.poll-delay:PT0.2S}",
