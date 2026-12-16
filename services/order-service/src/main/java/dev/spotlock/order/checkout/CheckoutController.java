@@ -65,6 +65,8 @@ class CheckoutController {
                 case HOLD_UNAVAILABLE -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Active hold not found.");
                 case BOOKING_UNAVAILABLE -> new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Hold validation is temporarily unavailable.");
                 case INVALID_TIERS -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select valid price tiers in one currency matching the held quantity.");
+                case CUSTOMER_LIMIT -> new ResponseStatusException(HttpStatus.CONFLICT,
+                        "The customer booking limit for this slot would be exceeded.");
                 case ORDER_EXISTS -> new ResponseStatusException(HttpStatus.CONFLICT, "An order already exists for this hold.");
                 case PAYMENT_CONFLICT -> new ResponseStatusException(HttpStatus.CONFLICT, "The order is no longer eligible for this payment.");
             };
@@ -88,6 +90,12 @@ class CheckoutController {
     }
 
     static List<Line> snapshot(BookingHoldClient.Hold hold, List<TierRequest> selections) {
+        if (hold.maxPerOrder() <= 0) {
+            throw new CheckoutException(CheckoutException.Reason.BOOKING_UNAVAILABLE);
+        }
+        if (hold.quantity() > hold.maxPerOrder()) {
+            throw new CheckoutException(CheckoutException.Reason.CUSTOMER_LIMIT);
+        }
         if (selections.stream().mapToLong(TierRequest::quantity).sum() != hold.quantity()) {
             throw new CheckoutException(CheckoutException.Reason.INVALID_TIERS);
         }

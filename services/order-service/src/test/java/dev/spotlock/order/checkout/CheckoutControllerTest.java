@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CheckoutControllerTest {
     private final BookingHoldClient.Hold hold = new BookingHoldClient.Hold(UUID.randomUUID(),
-            UUID.randomUUID(), 3, Instant.MAX, List.of(tier("Standard", "12.50", "LKR"),
+            UUID.randomUUID(), 3, 3, Instant.MAX, List.of(tier("Standard", "12.50", "LKR"),
             tier("Reduced", "8.25", "LKR"), tier("Other currency", "10.00", "USD")));
 
     @Test
@@ -33,6 +33,16 @@ class CheckoutControllerTest {
                 new CheckoutController.TierRequest("Standard", 2)));
         assertRejected(List.of(new CheckoutController.TierRequest("Standard", 1),
                 new CheckoutController.TierRequest("Other currency", 2)));
+    }
+
+    @Test
+    void rejectsAHoldAboveTheCurrentLimitEvenWhenTiersMatch() {
+        var reduced = new BookingHoldClient.Hold(hold.tenantId(), hold.slotId(), 3, 2,
+                hold.expiresAt(), hold.priceTiers());
+        assertThatThrownBy(() -> CheckoutController.snapshot(reduced,
+                List.of(new CheckoutController.TierRequest("Standard", 3))))
+                .isInstanceOfSatisfying(CheckoutException.class, error ->
+                        assertThat(error.reason()).isEqualTo(CheckoutException.Reason.CUSTOMER_LIMIT));
     }
 
     private void assertRejected(List<CheckoutController.TierRequest> selections) {

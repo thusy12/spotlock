@@ -42,6 +42,9 @@ class OrderStore {
     public Order insertOrResume(BookingHoldClient.Hold hold, Request request, Order order) {
         scope(hold.tenantId());
         var customer = request.customer();
+        // Serialize different holds for the same guest. The next statement sees the previous commit.
+        jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(? || lower(?), 0))",
+                hold.tenantId() + ":" + hold.slotId() + ":", customer.email().trim());
         var expiresAt = hold.expiresAt().atOffset(ZoneOffset.UTC);
         int inserted = jdbc.update("""
                 INSERT INTO checkout_order (id, tenant_id, hold_id, slot_id, hold_expires_at, status,
@@ -53,6 +56,17 @@ class OrderStore {
                 customer.name().trim(), customer.email().trim(), customer.phone(), order.currency(),
                 order.subtotal(), order.fees(), order.total(), json.writeValueAsString(order.tiers()), expiresAt);
         if (inserted == 1) {
+            // Count other orders only. A rejected insert rolls back before any outbox or Stripe work.
+            long previous = jdbc.queryForObject("""
+                    SELECT COALESCE(sum((line->>'quantity')::integer), 0)
+                    FROM checkout_order CROSS JOIN LATERAL jsonb_array_elements(tier_snapshot) line
+                    WHERE tenant_id = ? AND slot_id = ? AND lower(customer_email) = lower(?) AND id <> ?
+                      AND (status = 'CONFIRMED'
+                           OR (status = 'PENDING_PAYMENT' AND hold_expires_at > statement_timestamp()))
+                    """, Long.class, hold.tenantId(), hold.slotId(), customer.email().trim(), order.id());
+            if (previous + hold.quantity() > hold.maxPerOrder()) {
+                throw new CheckoutException(CheckoutException.Reason.CUSTOMER_LIMIT);
+            }
             if (order.status() == OrderStatus.CONFIRMED) {
                 events.confirmed(hold.tenantId(), order.id());
             }

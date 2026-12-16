@@ -71,7 +71,7 @@ class BookingHoldClient {
     }
 
     record Token(@JsonProperty("access_token") String value) {}
-    record Hold(UUID tenantId, UUID slotId, int quantity, Instant expiresAt, List<PriceTier> priceTiers) {}
+    record Hold(UUID tenantId, UUID slotId, int quantity, int maxPerOrder, Instant expiresAt, List<PriceTier> priceTiers) {}
     record PriceTier(String name, Price price) {}
     record Price(BigDecimal amount, String currency) {}
 }
