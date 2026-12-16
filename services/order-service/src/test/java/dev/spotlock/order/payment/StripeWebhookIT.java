@@ -23,7 +23,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-@SpringBootTest(properties = {"spotlock.stripe.webhook-secret=whsec_fixture", "spotlock.outbox.enabled=false"})
+@SpringBootTest(properties = {"spotlock.stripe.webhook-secret=whsec_fixture", "spotlock.outbox.enabled=false",
+        "spotlock.tickets.signing-key=test-only-ticket-signing-key-32-bytes"})
 @Testcontainers
 class StripeWebhookIT {
     @Container
@@ -37,6 +38,10 @@ class StripeWebhookIT {
     }
 
     @Autowired StripeWebhook webhook;
+    @Autowired RefundWorker refunds;
+    @Autowired dev.spotlock.order.ticket.TicketSigner signer;
+    @Autowired dev.spotlock.order.messaging.HoldOutcomeListener outcomes;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean PaymentGateway gateway;
     @Autowired JdbcTemplate jdbc;
 
     private final UUID order = UUID.randomUUID();
@@ -73,10 +78,119 @@ class StripeWebhookIT {
     }
 
     @Test
-    void leavesLatePaymentRetryable() throws Exception {
+    void refundsLateCaptureOnceAndNeverIssuesTickets() throws Exception {
         jdbc.update("UPDATE checkout_order SET hold_expires_at = now() - interval '1 minute' WHERE id = ?", order);
-        assertThat(deliver(body)).isEqualTo(409);
-        assertPendingAndUnprocessed();
+        assertThat(deliver(body)).isEqualTo(204);
+        assertThat(deliver(body.replace("evt_", "evt_retry_"))).isEqualTo(204);
+        assertThat(status(order)).isEqualTo("EXPIRED");
+        org.mockito.Mockito.when(gateway.refund(order, "pi_" + order, 2500, "LKR", null))
+                .thenReturn(new PaymentGateway.Refund("re_test", true));
+        refunds.processOne();
+        refunds.processOne();
+        org.mockito.Mockito.verify(gateway).refund(order, "pi_" + order, 2500, "LKR", null);
+        assertThat(status(order)).isEqualTo("REFUNDED");
+        assertThat(ticketCount()).isZero();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM order_outbox WHERE message_key = ? AND body->>'type' = 'order.failed'
+                """, Integer.class, order.toString())).isOne();
+    }
+
+    @Test
+    void retriesUnavailableRefundAndPollsPendingRefundWithoutCreatingAnother() throws Exception {
+        jdbc.update("UPDATE checkout_order SET hold_expires_at = now() - interval '1 minute' WHERE id = ?", order);
+        assertThat(deliver(body)).isEqualTo(204);
+        String refundId = "re_pending_" + order;
+        org.mockito.Mockito.when(gateway.refund(order, "pi_" + order, 2500, "LKR", null))
+                .thenThrow(new PaymentGateway.Unavailable())
+                .thenReturn(new PaymentGateway.Refund(refundId, false));
+        org.mockito.Mockito.when(gateway.refund(order, "pi_" + order, 2500, "LKR", refundId))
+                .thenReturn(new PaymentGateway.Refund(refundId, true));
+
+        refunds.processOne();
+        assertThat(status(order)).isEqualTo("EXPIRED");
+        assertThat(jdbc.queryForObject("""
+                SELECT retry_at > clock_timestamp() AND completed_at IS NULL AND refund_id IS NULL
+                FROM refund_request WHERE order_id = ?
+                """, Boolean.class, order)).isTrue();
+
+        retryNow();
+        refunds.processOne();
+        assertThat(status(order)).isEqualTo("EXPIRED");
+        assertThat(jdbc.queryForObject("SELECT refund_id FROM refund_request WHERE order_id = ?",
+                String.class, order)).isEqualTo(refundId);
+
+        retryNow();
+        refunds.processOne();
+        assertThat(status(order)).isEqualTo("REFUNDED");
+        assertThat(ticketCount()).isZero();
+        org.mockito.Mockito.verify(gateway, org.mockito.Mockito.times(2))
+                .refund(order, "pi_" + order, 2500, "LKR", null);
+        org.mockito.Mockito.verify(gateway).refund(order, "pi_" + order, 2500, "LKR", refundId);
+    }
+
+    private void retryNow() {
+        jdbc.update("UPDATE refund_request SET retry_at = clock_timestamp() WHERE order_id = ?", order);
+    }
+
+    @Test
+    void issuesOneSignedPayloadPerPersonOnlyAfterConversion() throws Exception {
+        assertThat(deliver(body)).isEqualTo(204);
+        assertThat(ticketCount()).isZero();
+        var converted = outcome("hold.converted");
+        outcomes.receive(converted);
+        outcomes.receive(converted);
+        assertThat(ticketCount()).isEqualTo(2);
+        var tickets = jdbc.queryForList("""
+                SELECT id, tenant_id, slot_id, qr_payload FROM ticket WHERE order_id = ?
+                """, order);
+        assertThat(tickets).extracting(row -> row.get("qr_payload")).doesNotHaveDuplicates();
+        for (var row : tickets) {
+            String payload = (String) row.get("qr_payload");
+            UUID tenant = (UUID) row.get("tenant_id");
+            UUID slot = (UUID) row.get("slot_id");
+            UUID ticket = (UUID) row.get("id");
+            assertThat(signer.verify(payload, tenant, order, slot, ticket)).isTrue();
+            assertThat(signer.verify(payload, tenant, UUID.randomUUID(), slot, ticket)).isFalse();
+        }
+    }
+
+    @Test
+    void expiredHoldAfterCaptureQueuesCompensationInsteadOfIssuingTickets() throws Exception {
+        assertThat(deliver(body)).isEqualTo(204);
+        outcomes.receive(outcome("hold.expired"));
+        assertThat(status(order)).isEqualTo("EXPIRED");
+        assertThat(ticketCount()).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM refund_request WHERE order_id = ?",
+                Integer.class, order)).isOne();
+        org.mockito.Mockito.when(gateway.refund(order, "pi_" + order, 2500, "LKR", null))
+                .thenReturn(new PaymentGateway.Refund("re_" + order, true));
+        refunds.processOne();
+        assertThat(status(order)).isEqualTo("REFUNDED");
+    }
+
+    @Test
+    void failedPaymentEmitsFailureWithoutARefund() throws Exception {
+        String failed = body.replace("payment_intent.succeeded", "payment_intent.payment_failed")
+                .replace("\"succeeded\"", "\"requires_payment_method\"")
+                .replace("\"amount_received\":2500", "\"amount\":2500,\"amount_received\":0");
+        assertThat(deliver(failed)).isEqualTo(204);
+        assertThat(status(order)).isEqualTo("FAILED");
+        assertThat(ticketCount()).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM refund_request WHERE order_id = ?",
+                Integer.class, order)).isZero();
+    }
+
+    private String outcome(String type) {
+        return jdbc.queryForObject("""
+                SELECT jsonb_build_object('type', ?::text, 'version', 1, 'tenantId', tenant_id,
+                    'eventId', gen_random_uuid(), 'payload', jsonb_build_object('holdId', hold_id,
+                    'slotId', slot_id, 'orderId', id, 'quantity', 2))::text
+                FROM checkout_order WHERE id = ?
+                """, String.class, type, order);
+    }
+
+    private int ticketCount() {
+        return jdbc.queryForObject("SELECT count(*) FROM ticket WHERE order_id = ?", Integer.class, order);
     }
 
     @Test

@@ -63,5 +63,48 @@ class StripePaymentGatewayTest {
                 .createIntent(order, new BigDecimal("500.25"), "JPY")).isInstanceOf(PaymentGateway.InvalidAmount.class);
     }
 
+    @Test
+    void postsOneRefundThenChecksPendingRefundById() throws IOException {
+        UUID order = UUID.randomUUID();
+        var received = new AtomicReference<Request>();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try {
+            server.createContext("/v1/refunds", exchange -> {
+                try (exchange) {
+                    var headers = exchange.getRequestHeaders();
+                    received.set(new Request(exchange.getRequestMethod(), headers.getFirst("Authorization"),
+                            headers.getFirst("Idempotency-Key"),
+                            new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+                    String status = exchange.getRequestURI().getPath().equals("/v1/refunds/re_test")
+                            ? "succeeded" : "pending";
+                    byte[] response = """
+                            {"id":"re_test","payment_intent":"pi_test","amount":2500,"currency":"lkr","status":"%s"}
+                            """.formatted(status).getBytes(StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().set("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(200, response.length);
+                    exchange.getResponseBody().write(response);
+                }
+            });
+            server.start();
+            var url = "http://127.0.0.1:" + server.getAddress().getPort();
+            var gateway = new StripePaymentGateway("sk_test_example", url);
+            assertThatThrownBy(() -> new StripePaymentGateway("sk_live_example", url)
+                    .refund(order, "pi_test", 2500, "LKR", null)).isInstanceOf(PaymentGateway.Unavailable.class);
+            assertThat(received.get()).isNull();
+            assertThat(gateway.refund(order, "pi_test", 2500, "LKR", null))
+                    .isEqualTo(new PaymentGateway.Refund("re_test", false));
+            assertThat(received.get().key()).isEqualTo("late-refund-" + order);
+            assertThat(received.get().method()).isEqualTo("POST");
+            assertThat(received.get().body()).contains("payment_intent=pi_test", "amount=2500");
+            assertThat(gateway.refund(order, "pi_test", 2500, "LKR", "re_test"))
+                    .isEqualTo(new PaymentGateway.Refund("re_test", true));
+            assertThat(received.get().method()).isEqualTo("GET");
+            assertThatThrownBy(() -> gateway.refund(order, "pi_other", 2500, "LKR", "re_test"))
+                    .isInstanceOf(PaymentGateway.Unavailable.class);
+        } finally {
+            server.stop(0);
+        }
+    }
+
     private record Request(String method, String authorization, String key, String body) {}
 }

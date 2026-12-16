@@ -25,7 +25,9 @@ public class OrderListener {
             properties = "auto.offset.reset=earliest")
     public void receive(String message) {
         var event = json.readTree(message);
-        if (!OrderConfirmed.TYPE.equals(event.path("type").asString(""))
+        var type = event.path("type").asString("");
+        boolean failed = "order.failed".equals(type);
+        if ((!failed && !OrderConfirmed.TYPE.equals(type))
                 || event.path("version").asInt(0) != OrderConfirmed.VERSION) {
             return;
         }
@@ -34,6 +36,11 @@ public class OrderListener {
         if (order.orderId() == null || order.holdId() == null || order.slotId() == null || order.quantity() <= 0) {
             throw new IllegalArgumentException("Invalid order confirmation");
         }
-        holds.convert(UUID.fromString(event.path("eventId").asString("")), tenant, order);
+        var eventId = UUID.fromString(event.path("eventId").asString(""));
+        if (failed) {
+            holds.release(eventId, tenant, order);
+        } else {
+            holds.convert(eventId, tenant, order);
+        }
     }
 }

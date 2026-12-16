@@ -24,16 +24,25 @@ public class OrderEvents {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void confirmed(UUID tenant, UUID order) {
+        append(tenant, order, OrderConfirmed.TYPE);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void failed(UUID tenant, UUID order) {
+        append(tenant, order, "order.failed");
+    }
+
+    private void append(UUID tenant, UUID order, String type) {
         var payload = jdbc.queryForObject("""
                 SELECT hold_id, slot_id,
                        (SELECT sum((line->>'quantity')::integer) FROM jsonb_array_elements(tier_snapshot) line)
-                FROM checkout_order WHERE tenant_id = ? AND id = ? AND status = 'CONFIRMED'
+                FROM checkout_order WHERE tenant_id = ? AND id = ?
                 """, (row, index) -> new OrderConfirmed(order, row.getObject(1, UUID.class),
                 row.getObject(2, UUID.class), row.getInt(3)), tenant, order);
         if (payload.quantity() <= 0) {
-            throw new IllegalStateException("Confirmed order has no held quantity");
+            throw new IllegalStateException("Order has no held quantity");
         }
-        var event = new EventEnvelope<>(UUID.randomUUID(), OrderConfirmed.TYPE, OrderConfirmed.VERSION,
+        var event = new EventEnvelope<>(UUID.randomUUID(), type, OrderConfirmed.VERSION,
                 Instant.now(), tenant, order.toString(), payload);
         jdbc.update("""
                 INSERT INTO order_outbox (event_id, tenant_id, topic, message_key, body)

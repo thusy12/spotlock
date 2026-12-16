@@ -27,6 +27,8 @@ spring:
           issuer-uri: ${SPOTLOCK_ISSUER_URI:http://localhost:8081/realms/spotlock}
 
 spotlock:
+  tickets:
+    signing-key: ${SPOTLOCK_TICKET_SIGNING_KEY:}
   booking:
     url: ${SPOTLOCK_BOOKING_URL:http://localhost:8082}
     client-secret: ${SPOTLOCK_ORDER_CLIENT_SECRET:}

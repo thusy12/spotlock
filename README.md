@@ -93,6 +93,21 @@ docker compose --env-file .env -f infra/docker-compose.yml --profile infra exec 
 
 Load `POSTGRES_PASSWORD` into the PowerShell environment as shown for the booking service. In Keycloak, copy the `order-service` client secret from its Credentials tab into the local `SPOTLOCK_ORDER_CLIENT_SECRET` environment variable. For an existing realm, add an Audience mapper to the client's dedicated scope with included client audience `booking-service` and enable it for access tokens. A fresh realm import already includes this mapper. Keep the secret out of Git.
 
+Set `SPOTLOCK_TICKET_SIGNING_KEY` in the order-service environment before startup. Generate a random
+secret of at least 32 bytes and save it securely. Use the same key after restarts and across replicas.
+Changing it invalidates existing ticket signatures. Keep it separate from Stripe secrets and out of Git.
+For local development, this PowerShell snippet generates a new key for the current session if absent.
+
+```powershell
+if (-not $env:SPOTLOCK_TICKET_SIGNING_KEY) {
+    $bytes = New-Object byte[] 32
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    $rng.GetBytes($bytes)
+    $rng.Dispose()
+    $env:SPOTLOCK_TICKET_SIGNING_KEY = [Convert]::ToBase64String($bytes)
+}
+```
+
 Start booking so it applies its latest migration, then run the order service from the repository root.
 
 ```powershell
@@ -113,15 +128,18 @@ Replace the example ID with your active hold ID. Before starting order-service, 
 
 ### Confirm a Stripe test payment locally
 
-Run `stripe listen --events payment_intent.succeeded --forward-to http://localhost:8083/webhooks/stripe`.
+Run `stripe listen --events payment_intent.succeeded,payment_intent.payment_failed --forward-to http://localhost:8083/webhooks/stripe`.
 Set `SPOTLOCK_STRIPE_WEBHOOK_SECRET` in the order-service environment to the signing secret printed by
 that listener, then start the service. Keep the listener open. Complete the actual checkout PaymentIntent
 in test mode before the hold expires. A generic Stripe fixture has no matching order.
 
 The endpoint verifies the raw request signature and a five-minute timestamp window. A matching order ID,
 PaymentIntent, currency and received amount are required. Successful deliveries and retries return 204.
-The event ID and order update commit together. Expired holds return 409 and remain unconfirmed.
-Kafka delivers the confirmation to booking. Automated refunds and ticket issuance are separate milestones.
+The event ID and order update commit together. A matching late capture queues a test refund and returns 204.
+Kafka delivers the confirmation to booking. When booking confirms conversion, order-service stores
+one signed QR payload per person. A failed payment releases the active hold. If expiry wins, no tickets
+are issued. A refund worker retries unavailable requests and checks pending refunds by Stripe ID.
+Only a successful refund changes the order to REFUNDED. Test refunds require a sandbox key with refund access.
 
 ## What the booking core supports
 
@@ -133,7 +151,7 @@ Free and paid confirmations save an order event in the same transaction. Booking
 only when the matching hold is active and unexpired. Every 500 ms the expiry job checks up to 100
 due holds, releases their capacity and queues one hold.expired event per hold. Repeated delivery or a
 second sweep cannot change the same hold twice. An order confirmation arriving after the deadline cannot
-reclaim released capacity. Handling the refund in that case remains follow-up work.
+reclaim released capacity. The expiry event triggers compensation for an already captured payment.
 
 ## Pull request checks
 

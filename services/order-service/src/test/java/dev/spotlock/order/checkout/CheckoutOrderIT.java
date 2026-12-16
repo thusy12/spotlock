@@ -28,7 +28,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 
-@SpringBootTest(properties = {"spotlock.outbox.initial-delay=PT1H", "spring.kafka.admin.auto-create=false"})
+@SpringBootTest(properties = {"spotlock.outbox.initial-delay=PT1H", "spring.kafka.admin.auto-create=false",
+        "spring.kafka.listener.auto-startup=false", "spotlock.tickets.signing-key=test-only-ticket-signing-key-32-bytes"})
 @Testcontainers
 class CheckoutOrderIT {
     @Container

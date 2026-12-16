@@ -189,13 +189,24 @@ hold to `CONVERTED` and moves its quantity from held to sold in the same transac
 At or after the deadline, the expiry job can change an active hold to `EXPIRED`, reduce held capacity
 and write `hold.expired` atomically. The hold status prevents a replay from moving capacity twice.
 
+A signed `payment_intent.payment_failed` event for a pending order queues `order.failed`.
+Booking releases an active hold once and emits `hold.released`. A successful conversion emits
+`hold.converted`. Only this acknowledgement permits ticket issuance. Order-service verifies the
+tenant, order, hold, slot and quantity and creates one ticket per position. The signed payload is
+`v1.tenantId.orderId.slotId.ticketId.signature`, with a Base64URL HMAC-SHA256 over all preceding fields.
+Signature verification alone does not establish whether a ticket is still valid or has been used.
+
+If a captured payment arrives late or booking reports expiry before conversion, the order service
+stores a refund request keyed by order and intent. The refund worker uses the same idempotency key
+on retries and checks pending refunds by ID. Only a confirmed successful refund sets `REFUNDED`.
+
 ### Key payloads (fields)
 
 | Event | Payload fields |
 |---|---|
 | `hold.created` | holdId, slotId, quantity, seatIds[], expiresAt |
 | `hold.expired` | holdId, slotId, quantity, expiresAt |
-| `order.confirmed` (v1) | orderId, holdId, slotId, quantity |
+| `order.confirmed`, `order.failed`, `hold.converted`, `hold.released` (v1) | orderId, holdId, slotId, quantity |
 | `order.cancelled` | orderId, slotId, quantity, seatIds[], refund{amount,currency}, cancelledBy |
 | `waitlist.offer-created` | offerId, entryId, slotId, quantity, email, expiresAt |
 | `ticket.checked-in` | ticketId, slotId, scannedAt, door, result |

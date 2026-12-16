@@ -36,6 +36,15 @@ public class HoldLifecycle {
 
     @Transactional
     public boolean convert(UUID eventId, UUID tenant, OrderConfirmed order) {
+        return transition(eventId, tenant, order, true);
+    }
+
+    @Transactional
+    public boolean release(UUID eventId, UUID tenant, OrderConfirmed order) {
+        return transition(eventId, tenant, order, false);
+    }
+
+    private boolean transition(UUID eventId, UUID tenant, OrderConfirmed order, boolean sale) {
         scope(tenant);
         if (jdbc.update("""
                 INSERT INTO processed_order_event (tenant_id, event_id)
@@ -46,14 +55,16 @@ public class HoldLifecycle {
             return false;
         }
         int changed = jdbc.update("""
-                UPDATE booking_hold SET status = 'CONVERTED'
+                UPDATE booking_hold SET status = ?
                 WHERE tenant_id = ? AND id = ? AND slot_id = ? AND quantity = ?
                     AND status = 'ACTIVE' AND expires_at > clock_timestamp()
-                """, tenant, order.holdId(), order.slotId(), order.quantity());
+                """, sale ? "CONVERTED" : "RELEASED", tenant, order.holdId(), order.slotId(), order.quantity());
         if (changed == 0) {
             return false;
         }
-        moveCapacity(tenant, order.slotId(), order.quantity(), order.quantity());
+        moveCapacity(tenant, order.slotId(), order.quantity(), sale ? order.quantity() : 0);
+        outbox.append(HoldCreated.TOPIC, order.slotId().toString(), new EventEnvelope<>(UUID.randomUUID(),
+                sale ? "hold.converted" : "hold.released", 1, Instant.now(), tenant, order.orderId().toString(), order));
         return true;
     }
 

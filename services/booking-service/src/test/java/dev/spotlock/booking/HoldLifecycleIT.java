@@ -152,6 +152,28 @@ class HoldLifecycleIT {
                 String.class, tenant, slot)).isEqualTo("CANCELLED");
     }
 
+    @Test
+    void repeatedOrderFailureReleasesActiveHoldOnlyOnce() throws Exception {
+        var event = new EventEnvelope<>(UUID.randomUUID(), "order.failed", 1, Instant.now(),
+                tenant, order.orderId().toString(), order);
+        String body = json.writeValueAsString(event);
+        race(() -> listener.receive(body));
+        assertCapacity("RELEASED", 0, 0);
+        assertThat(lifecycle.convert(UUID.randomUUID(), tenant, order)).isFalse();
+        assertThat(lifecycle.expire(key)).isFalse();
+        assertThat(expiryEvents()).isZero();
+    }
+
+    @Test
+    void lateFailureCannotUndoACompletedSale() {
+        assertThat(lifecycle.convert(UUID.randomUUID(), tenant, order)).isTrue();
+        assertThat(lifecycle.release(UUID.randomUUID(), tenant, order)).isFalse();
+        assertCapacity("CONVERTED", 0, 2);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM booking_outbox WHERE tenant_id = ? AND body->>'type' = 'hold.converted'
+                """, Integer.class, tenant)).isOne();
+    }
+
     private void makeDue() {
         jdbc.update("UPDATE booking_hold SET expires_at = clock_timestamp() WHERE tenant_id = ? AND id = ?",
                 tenant, key.holdId());
