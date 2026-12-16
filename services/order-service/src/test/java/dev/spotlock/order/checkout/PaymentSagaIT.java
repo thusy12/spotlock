@@ -1,0 +1,140 @@
+package dev.spotlock.order.checkout;
+
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+
+import dev.spotlock.order.payment.PaymentConfirmation;
+import dev.spotlock.order.payment.PaymentGateway;
+import dev.spotlock.order.ticket.TicketSigner;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.kafka.KafkaContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+
+@SpringBootTest(properties = "spotlock.tickets.signing-key=test-only-ticket-signing-key-32-bytes")
+@Testcontainers
+class PaymentSagaIT {
+    @Container static final PostgreSQLContainer ORDERS = new PostgreSQLContainer("postgres:17");
+    @Container static final PostgreSQLContainer BOOKING = new PostgreSQLContainer("postgres:17");
+    @Container static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.1.2");
+
+    @DynamicPropertySource
+    static void infrastructure(DynamicPropertyRegistry properties) {
+        properties.add("spring.datasource.url", ORDERS::getJdbcUrl);
+        properties.add("spring.datasource.username", ORDERS::getUsername);
+        properties.add("spring.datasource.password", ORDERS::getPassword);
+        properties.add("spring.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
+    }
+
+    @Autowired CheckoutController checkout;
+    @Autowired PaymentConfirmation payments;
+    @Autowired TicketSigner signer;
+    @Autowired JdbcTemplate orders;
+    @MockitoBean BookingHoldClient lookup;
+    @MockitoBean PaymentGateway stripe;
+
+    @Test
+    void repeatedCaptureConvertsCapacityAndIssuesSignedTicketsThroughKafka(@TempDir Path temp) throws Exception {
+        var jar = Path.of(System.getProperty("booking.jar"));
+        assertThat(jar).as("Run Maven verify from the Spotlock root to package booking first").isRegularFile();
+        var booking = new JdbcTemplate(new DriverManagerDataSource(
+                BOOKING.getJdbcUrl(), BOOKING.getUsername(), BOOKING.getPassword()));
+        var builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-jar", jar.toString(), "--server.port=0", "--server.address=127.0.0.1",
+                "--spring.datasource.url=" + BOOKING.getJdbcUrl(),
+                "--spring.datasource.username=" + BOOKING.getUsername(),
+                "--spring.kafka.bootstrap-servers=" + KAFKA.getBootstrapServers());
+        builder.environment().put("SPRING_DATASOURCE_PASSWORD", BOOKING.getPassword());
+        var log = temp.resolve("booking.log");
+        var process = builder.directory(temp.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        try {
+            await().atMost(Duration.ofSeconds(90)).until(() -> {
+                if (!process.isAlive()) {
+                    throw new IllegalStateException(Files.readString(log));
+                }
+                return Files.readString(log).contains("Started BookingApplication");
+            });
+            var tenant = UUID.randomUUID();
+            var slot = UUID.randomUUID();
+            var hold = UUID.randomUUID();
+            seedHold(booking, tenant, slot, hold);
+            // Only the authenticated hold lookup and Stripe transport are stubbed.
+            when(lookup.find(hold)).thenReturn(new BookingHoldClient.Hold(tenant, slot, 2, 4,
+                    Instant.now().plusSeconds(300), List.of(new BookingHoldClient.PriceTier("Adult",
+                    new BookingHoldClient.Price(new BigDecimal("12.50"), "LKR")))));
+            when(stripe.createIntent(any(), any(), eq("LKR")))
+                    .thenReturn(new PaymentGateway.Intent("pi_saga", "secret"));
+            var request = new CheckoutController.Request(hold,
+                    new CheckoutController.Customer("Ada", "ada@example.com", null),
+                    List.of(new CheckoutController.TierRequest("Adult", 2)));
+            var order = checkout.create(request).getBody().id();
+            payments.process("evt_saga", order, "pi_saga", "lkr", 2500, false);
+            payments.process("evt_saga", order, "pi_saga", "lkr", 2500, false);
+
+            await().atMost(Duration.ofSeconds(60)).untilAsserted(() -> {
+                assertThat(booking.queryForMap("SELECT held, sold FROM slot WHERE id = ?", slot))
+                        .containsEntry("held", 0).containsEntry("sold", 2);
+                assertThat(booking.queryForObject("SELECT status FROM booking_hold WHERE id = ?", String.class, hold))
+                        .isEqualTo("CONVERTED");
+                assertThat(orders.query("SELECT id, qr_payload FROM ticket WHERE order_id = ?",
+                        (row, index) -> signer.verify(row.getString(2), tenant, order, slot,
+                                row.getObject(1, UUID.class)), order)).containsExactly(true, true);
+            });
+            assertThat(orders.queryForObject("SELECT count(*) FROM order_outbox WHERE message_key = ?",
+                    Integer.class, order.toString())).isOne();
+        } finally {
+            process.destroy();
+            if (!process.waitFor(10, TimeUnit.SECONDS)) {
+                process.destroyForcibly().waitFor();
+            }
+        }
+    }
+
+    private static void seedHold(JdbcTemplate db, UUID tenant, UUID slot, UUID hold) {
+        var venue = UUID.randomUUID();
+        var offering = UUID.randomUUID();
+        db.update("""
+                INSERT INTO tenant (id, slug, name, country, currency, time_zone)
+                VALUES (?, 'saga-test', 'Demo', 'LK', 'LKR', 'Asia/Colombo')
+                """, tenant);
+        db.update("""
+                INSERT INTO venue (tenant_id, id, name, address, time_zone)
+                VALUES (?, ?, 'Studio', '1 Main Street', 'Asia/Colombo')
+                """, tenant, venue);
+        db.update("""
+                INSERT INTO offering (tenant_id, id, venue_id, type, name, duration_minutes,
+                    capacity, max_per_order, status, price_tiers)
+                VALUES (?, ?, ?, 'CLASS', 'Pottery', 60, 4, 4, 'PUBLISHED',
+                    '[{"name":"Adult","price":{"amount":12.50,"currency":"LKR"}}]'::jsonb)
+                """, tenant, offering, venue);
+        db.update("""
+                INSERT INTO slot (tenant_id, id, offering_id, starts_at, ends_at, capacity, held, status)
+                VALUES (?, ?, ?, now() + interval '1 day', now() + interval '25 hours', 4, 2, 'OPEN')
+                """, tenant, slot, offering);
+        db.update("""
+                INSERT INTO booking_hold (tenant_id, id, slot_id, quantity, idempotency_key, expires_at)
+                VALUES (?, ?, ?, 2, 'saga', now() + interval '5 minutes')
+                """, tenant, hold, slot);
+    }
+}

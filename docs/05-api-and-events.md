@@ -112,6 +112,20 @@ window after the venue's local midnight.
 
 Checkout returns `201 Created` with a price snapshot. The holder submits customer name, email, optional phone, and tier selections as `{name, quantity}`. The order service uses booking's prices and requires one currency. A paid order stays `PENDING_PAYMENT` and includes a Stripe test-mode `clientSecret`. A zero-total order is immediately `CONFIRMED` with no PaymentIntent. A signed Stripe test-mode payment_intent.succeeded event confirms the pending order only while its hold is active. Booking consumes the confirmation asynchronously to convert held capacity to sold.
 
+### Booking limits (AVL-5)
+
+Booking checks the offering's `maxPerOrder` when reserving a hold and returns that limit through
+`GET /internal/holds/{id}`. Deploy booking before order when updating existing services.
+Order checks the current limit again at checkout. For guest checkout the same ceiling applies to
+the total quantity for one tenant, slot and trimmed, case-insensitive customer email. This is
+a limit per email address. It cannot identify a person using multiple addresses.
+
+Confirmed orders and unexpired pending orders count. Anonymous holds still reserve capacity but
+have no email until checkout. Failed, cancelled, expired and refunded orders do not count.
+Concurrent checkouts for the same email and slot serialize in PostgreSQL. A retry of the same
+hold resumes its order. A new order above the limit returns `409` before payment initiation,
+without saving an order or publishing an event. The hold remains subject to its original expiry.
+
 While the hold is active, repeating the same checkout resumes the saved order and uses its original prices and Stripe idempotency key. Missing or expired holds return `404`, checkout with different customer details or tiers for the same hold returns `409`, and unavailable hold validation or payment initiation returns `503`.
 
 | Method | Path | Who | Purpose | Req IDs |
@@ -199,6 +213,13 @@ Signature verification alone does not establish whether a ticket is still valid 
 If a captured payment arrives late or booking reports expiry before conversion, the order service
 stores a refund request keyed by order and intent. The refund worker uses the same idempotency key
 on retries and checks pending refunds by ID. Only a confirmed successful refund sets `REFUNDED`.
+
+### Payment and ticket event flow
+
+Order publishes `order.confirmed` on `orders` keyed by order ID. Booking replies with
+`hold.converted` on `booking.holds` keyed by slot ID. Both messages carry the same order,
+hold, slot and quantity, with separate event IDs. Neither message contains the guest email.
+Replaying a payment must leave one confirmation, one capacity change and one ticket per position.
 
 ### Key payloads (fields)
 

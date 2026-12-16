@@ -257,6 +257,7 @@ class TenantVenueIsolationIT {
         }
 
         String path = "/public/" + slug + "/holds";
+        assertThat(attemptHold(path, retrySlot, "over-limit", 5).status()).isEqualTo(409);
         try (var pool = Executors.newFixedThreadPool(48)) {
             var requests = new ArrayList<Callable<HoldAttempt>>();
             for (int i = 0; i < 1000; i++) {
@@ -308,6 +309,7 @@ class TenantVenueIsolationIT {
         mvc.perform(get(lookup).header("Authorization", "Bearer checkout-service"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.tenantId").value(tenant.toString()))
+                .andExpect(jsonPath("$.maxPerOrder").value(4))
                 .andExpect(jsonPath("$.quantity").value(2));
         jdbc.update("UPDATE booking_hold SET expires_at = clock_timestamp() WHERE tenant_id = ? AND id = ?",
                 tenant, holdId);

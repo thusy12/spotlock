@@ -6,6 +6,20 @@ For each requirement: write the failing test first (red), implement the minimum 
 are tested before any controller or database code exists. Commit messages and test names reference requirement
 IDs where useful (e.g. `AVL-3`).
 
+## Phase 2 release checks
+
+Run `.\mvnw.cmd clean verify` from the repository root with Java 21 and Docker running.
+The reactor packages booking before order runs `PaymentSagaIT`. Direct Failsafe goals can
+pick up a stale booking JAR. The test runs that JAR in a separate JVM on a random loopback
+port, with two PostgreSQL containers and one Kafka broker. It seeds a hold, stubs hold lookup
+and Stripe intent creation, then submits the same capture twice to the payment handler.
+It checks both outboxes and consumers through the resulting sale and signed tickets.
+`StripeWebhookIT` covers webhook verification, replay and late refunds separately.
+
+Check `TenantVenueIsolationIT` and `CheckoutOrderIT` for AVL-5. Confirm that concurrent holds
+for the same customer cannot exceed the slot limit at checkout. Verify the release commit
+on main before tagging `v0.2.0`.
+
 ## Test levels
 
 | Level | Tools | What | Runs |

@@ -56,7 +56,7 @@ class CheckoutOrderIT {
         var request = new CheckoutController.Request(holdId,
                 new CheckoutController.Customer("Ada", "ada@example.com", null),
                 List.of(new CheckoutController.TierRequest("Standard", 2)));
-        when(booking.find(holdId)).thenReturn(new BookingHoldClient.Hold(tenantId, UUID.randomUUID(), 2,
+        when(booking.find(holdId)).thenReturn(new BookingHoldClient.Hold(tenantId, UUID.randomUUID(), 2, 2,
                 Instant.now().plusSeconds(120), List.of(new BookingHoldClient.PriceTier("Standard",
                 new BookingHoldClient.Price(new BigDecimal("12.50"), "LKR")))));
 
@@ -87,10 +87,15 @@ class CheckoutOrderIT {
                 Long.class, holdId)).isEqualTo(1L);
     }
 
+    @org.junit.jupiter.api.BeforeEach
+    void clearOutbox() {
+        jdbc.update("DELETE FROM order_outbox");
+    }
+
     @Test
     void confirmsFreeOrderWithoutCallingStripe() {
         var holdId = UUID.randomUUID();
-        when(booking.find(holdId)).thenReturn(new BookingHoldClient.Hold(UUID.randomUUID(), UUID.randomUUID(), 1,
+        when(booking.find(holdId)).thenReturn(new BookingHoldClient.Hold(UUID.randomUUID(), UUID.randomUUID(), 1, 1,
                 Instant.now().plusSeconds(120), List.of(new BookingHoldClient.PriceTier("Free",
                 new BookingHoldClient.Price(new BigDecimal("0.00"), "LKR")))));
         var request = new CheckoutController.Request(holdId,
@@ -119,6 +124,56 @@ class CheckoutOrderIT {
         publisher.publishPending();
         org.mockito.Mockito.verify(kafka, org.mockito.Mockito.times(2))
                 .send(eq("orders"), eq(order.id().toString()), any(String.class));
+    }
+
+    @Test
+    void concurrentCheckoutsCannotSplitTheLimitAcrossHolds() throws Exception {
+        var tenant = UUID.randomUUID();
+        var slot = UUID.randomUUID();
+        var first = freeRequest(tenant, slot, "Ada@example.com");
+        var second = freeRequest(tenant, slot, "ada@example.com");
+        var start = new java.util.concurrent.CyclicBarrier(2);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var results = pool.invokeAll(List.<java.util.concurrent.Callable<Integer>>of(
+                    () -> attempt(start, first), () -> attempt(start, second)), 30, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(List.of(results.getFirst().get(), results.getLast().get())).containsExactlyInAnyOrder(201, 409);
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM checkout_order WHERE slot_id = ?",
+                Integer.class, slot)).isOne();
+        assertThat(checkout.create(freeRequest(tenant, slot, "other@example.com")).getStatusCode().value()).isEqualTo(201);
+        assertThat(checkout.create(freeRequest(tenant, UUID.randomUUID(), "ada@example.com"))
+                .getStatusCode().value()).isEqualTo(201);
+    }
+
+    @Test
+    void livePendingOrdersCountUntilTheirDeadline() {
+        var tenant = UUID.randomUUID();
+        var slot = UUID.randomUUID();
+        var original = freeRequest(tenant, slot, "ada@example.com");
+        var candidate = freeRequest(tenant, slot, "ada@example.com");
+        var id = checkout.create(original).getBody().id();
+        jdbc.update("UPDATE checkout_order SET status = 'PENDING_PAYMENT' WHERE id = ?", id);
+        assertThatThrownBy(() -> checkout.create(candidate)).hasMessageContaining("409");
+        jdbc.update("UPDATE checkout_order SET hold_expires_at = now() - interval '1 minute' WHERE id = ?", id);
+        assertThat(checkout.create(candidate).getStatusCode().value()).isEqualTo(201);
+    }
+
+    private int attempt(java.util.concurrent.CyclicBarrier start, CheckoutController.Request request) throws Exception {
+        start.await(10, java.util.concurrent.TimeUnit.SECONDS);
+        try {
+            return checkout.create(request).getStatusCode().value();
+        } catch (org.springframework.web.server.ResponseStatusException failure) {
+            return failure.getStatusCode().value();
+        }
+    }
+
+    private CheckoutController.Request freeRequest(UUID tenant, UUID slot, String email) {
+        var id = UUID.randomUUID();
+        when(booking.find(id)).thenReturn(new BookingHoldClient.Hold(tenant, slot, 2, 3,
+                Instant.now().plusSeconds(120), List.of(new BookingHoldClient.PriceTier("Free",
+                new BookingHoldClient.Price(BigDecimal.ZERO, "LKR")))));
+        return new CheckoutController.Request(id, new CheckoutController.Customer("Ada", email, null),
+                List.of(new CheckoutController.TierRequest("Free", 2)));
     }
 
     private boolean published(UUID order) {
