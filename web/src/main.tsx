@@ -23,8 +23,8 @@ function Business({ slug }: { slug: string }) {
   }
   return editing ? <form onSubmit={submit}>
     <input aria-label="Business slug" name="business" required pattern="[a-z0-9]+(-[a-z0-9]+)*" defaultValue={slug} />
-    <button className="action">Open</button>
-  </form> : <button className="business" onClick={() => setEditing(true)} aria-label={'Change business: ' + slug}>
+    <button type="submit" className="action">Open</button>
+  </form> : <button type="button" className="business" onClick={() => setEditing(true)} aria-label={'Change business: ' + slug}>
     {slug.replaceAll('-', ' ')} <span aria-hidden="true">⌄</span>
   </button>
 }
@@ -32,7 +32,7 @@ function Business({ slug }: { slug: string }) {
 function Problem({ error, retry }: { error: Error; retry: () => void }) {
   return <div className="notice" role="alert">
     <p>{error instanceof TypeError ? 'Could not reach Spotlock. Check your connection.' : error.message}</p>
-    <button className="action" onClick={retry}>Try again</button>
+    <button type="button" className="action" onClick={retry}>Try again</button>
   </div>
 }
 
@@ -47,7 +47,7 @@ function Agenda({ data }: { data: Availability }) {
       {[...groups.entries()].map(([key, slots]) => {
         const start = new Date(slots[0].startsAt)
         const label = (format: Intl.DateTimeFormatOptions) => start.toLocaleDateString('en-GB', { ...format, timeZone: data.timeZone })
-        return <button key={key} aria-label={key} aria-pressed={active === key} onClick={() => setChoice(key)}>
+        return <button type="button" key={key} aria-label={key} aria-pressed={active === key} onClick={() => setChoice(key)}>
           {label({ weekday: 'short' })}<strong>{label({ day: 'numeric' })}</strong>{label({ month: 'short' })}
         </button>
       })}
@@ -74,7 +74,7 @@ function Schedule({ slug, activity }: { slug: string; activity: Offering }) {
   return <Card><CardContent>
     <div className="flex items-center justify-between gap-3">
       <h2>{activity.name}</h2>
-      <button onClick={() => query.refetch()} disabled={query.isFetching} className="refresh">
+      <button type="button" onClick={() => query.refetch()} disabled={query.isFetching} className="refresh">
         <span aria-hidden="true">↻</span> {query.isFetching ? 'Updating' : 'Refresh'}
       </button>
     </div>
