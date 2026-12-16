@@ -24,6 +24,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -46,9 +47,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@Testcontainers
+@DirtiesContext
 @SpringBootTest(properties = {"spotlock.outbox.enabled=false", "spotlock.orders.listener-enabled=false"})
 @AutoConfigureMockMvc
-@Testcontainers
 class TenantVenueIsolationIT {
     private static final UUID TENANT_A = UUID.fromString("00000000-0000-4000-8000-000000000001");
     private static final UUID TENANT_B = UUID.fromString("00000000-0000-4000-8000-000000000002");
