@@ -1,7 +1,7 @@
 package dev.spotlock.order.checkout;
 
+import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -32,8 +33,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
-@SpringBootTest(properties = "spotlock.tickets.signing-key=test-only-ticket-signing-key-32-bytes")
 @Testcontainers
+@DirtiesContext
+@SpringBootTest(properties = "spotlock.tickets.signing-key=test-only-ticket-signing-key-32-bytes")
 class PaymentSagaIT {
     @Container static final PostgreSQLContainer ORDERS = new PostgreSQLContainer("postgres:17");
     @Container static final PostgreSQLContainer BOOKING = new PostgreSQLContainer("postgres:17");
@@ -66,14 +68,25 @@ class PaymentSagaIT {
                 "--spring.datasource.username=" + BOOKING.getUsername(),
                 "--spring.kafka.bootstrap-servers=" + KAFKA.getBootstrapServers());
         builder.environment().put("SPRING_DATASOURCE_PASSWORD", BOOKING.getPassword());
-        var log = temp.resolve("booking.log");
-        var process = builder.directory(temp.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        var process = builder.directory(temp.toFile()).redirectErrorStream(true).start();
+        // Drain the child JVM without leaving a locked log file in JUnit's temp directory on Windows.
+        var log = new StringBuffer();
+        var reader = Thread.startVirtualThread(() -> {
+            try (var output = process.inputReader()) {
+                String line;
+                while ((line = output.readLine()) != null) {
+                    log.append(line).append(System.lineSeparator());
+                }
+            } catch (IOException error) {
+                log.append(error);
+            }
+        });
         try {
             await().atMost(Duration.ofSeconds(90)).until(() -> {
                 if (!process.isAlive()) {
-                    throw new IllegalStateException(Files.readString(log));
+                    throw new IllegalStateException(log.toString());
                 }
-                return Files.readString(log).contains("Started BookingApplication");
+                return log.indexOf("Started BookingApplication") >= 0;
             });
             var tenant = UUID.randomUUID();
             var slot = UUID.randomUUID();
@@ -108,6 +121,7 @@ class PaymentSagaIT {
             if (!process.waitFor(10, TimeUnit.SECONDS)) {
                 process.destroyForcibly().waitFor();
             }
+            reader.join();
         }
     }
 
