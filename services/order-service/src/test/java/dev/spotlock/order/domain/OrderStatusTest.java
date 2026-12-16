@@ -15,7 +15,8 @@ class OrderStatusTest {
     void enforcesTheOrderLifecycle(OrderStatus current) {
         Set<OrderStatus> allowed = switch (current) {
             case PENDING_PAYMENT -> Set.of(CONFIRMED, FAILED, EXPIRED);
-            case CONFIRMED -> Set.of(CANCELLED, REFUNDED);
+            case CONFIRMED -> Set.of(CANCELLED, REFUNDED, EXPIRED);
+            case FAILED, EXPIRED -> Set.of(REFUNDED);
             default -> Set.of();
         };
 

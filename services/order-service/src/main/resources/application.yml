@@ -6,6 +6,17 @@ spring:
     url: ${ORDER_DB_URL:jdbc:postgresql://localhost:15432/spotlock_order}
     username: ${ORDER_DB_USER:spotlock}
     password: ${ORDER_DB_PASSWORD:${POSTGRES_PASSWORD}}
+  kafka:
+    bootstrap-servers: ${SPOTLOCK_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        "[enable.idempotence]": true
+        "[max.block.ms]": 3000
+        "[request.timeout.ms]": 3000
+        "[delivery.timeout.ms]": 5000
   mvc:
     problemdetails:
       enabled: true
@@ -16,6 +27,8 @@ spring:
           issuer-uri: ${SPOTLOCK_ISSUER_URI:http://localhost:8081/realms/spotlock}
 
 spotlock:
+  tickets:
+    signing-key: ${SPOTLOCK_TICKET_SIGNING_KEY:}
   booking:
     url: ${SPOTLOCK_BOOKING_URL:http://localhost:8082}
     client-secret: ${SPOTLOCK_ORDER_CLIENT_SECRET:}

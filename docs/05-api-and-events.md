@@ -110,7 +110,7 @@ window after the venue's local midnight.
 
 ## order-service
 
-Checkout returns `201 Created` with a price snapshot. The holder submits customer name, email, optional phone, and tier selections as `{name, quantity}`. The order service uses booking's prices and requires one currency. A paid order stays `PENDING_PAYMENT` and includes a Stripe test-mode `clientSecret`. A zero-total order is immediately `CONFIRMED` with no PaymentIntent. A signed Stripe test-mode payment_intent.succeeded event confirms the pending order only while its hold is active. Inventory conversion is a subsequent milestone.
+Checkout returns `201 Created` with a price snapshot. The holder submits customer name, email, optional phone, and tier selections as `{name, quantity}`. The order service uses booking's prices and requires one currency. A paid order stays `PENDING_PAYMENT` and includes a Stripe test-mode `clientSecret`. A zero-total order is immediately `CONFIRMED` with no PaymentIntent. A signed Stripe test-mode payment_intent.succeeded event confirms the pending order only while its hold is active. Booking consumes the confirmation asynchronously to convert held capacity to sold.
 
 While the hold is active, repeating the same checkout resumes the saved order and uses its original prices and Stripe idempotency key. Missing or expired holds return `404`, checkout with different customer details or tiers for the same hold returns `409`, and unavailable hold validation or payment initiation returns `503`.
 
@@ -181,12 +181,32 @@ reuses the original event. If the relay crashes after Kafka acknowledges a
 message and before PostgreSQL records it, the message can be sent again with
 the same `eventId`. Consumers use that ID to identify duplicates.
 
+Free checkout and successful payment each write one `order.confirmed` event to the order outbox
+when the order first becomes confirmed. The relay marks a message published only after Kafka acknowledges it.
+Booking checks the tenant, hold, slot and quantity. It records the event ID in the same transaction
+so a failed attempt can be retried and duplicate deliveries are ignored. A conditional update changes an active, unexpired
+hold to `CONVERTED` and moves its quantity from held to sold in the same transaction.
+At or after the deadline, the expiry job can change an active hold to `EXPIRED`, reduce held capacity
+and write `hold.expired` atomically. The hold status prevents a replay from moving capacity twice.
+
+A signed `payment_intent.payment_failed` event for a pending order queues `order.failed`.
+Booking releases an active hold once and emits `hold.released`. A successful conversion emits
+`hold.converted`. Only this acknowledgement permits ticket issuance. Order-service verifies the
+tenant, order, hold, slot and quantity and creates one ticket per position. The signed payload is
+`v1.tenantId.orderId.slotId.ticketId.signature`, with a Base64URL HMAC-SHA256 over all preceding fields.
+Signature verification alone does not establish whether a ticket is still valid or has been used.
+
+If a captured payment arrives late or booking reports expiry before conversion, the order service
+stores a refund request keyed by order and intent. The refund worker uses the same idempotency key
+on retries and checks pending refunds by ID. Only a confirmed successful refund sets `REFUNDED`.
+
 ### Key payloads (fields)
 
 | Event | Payload fields |
 |---|---|
 | `hold.created` | holdId, slotId, quantity, seatIds[], expiresAt |
-| `order.confirmed` | orderId, holdId, slotId, quantity, seatIds[], customer{email,name}, total{amount,currency}, ticketIds[] |
+| `hold.expired` | holdId, slotId, quantity, expiresAt |
+| `order.confirmed`, `order.failed`, `hold.converted`, `hold.released` (v1) | orderId, holdId, slotId, quantity |
 | `order.cancelled` | orderId, slotId, quantity, seatIds[], refund{amount,currency}, cancelledBy |
 | `waitlist.offer-created` | offerId, entryId, slotId, quantity, email, expiresAt |
 | `ticket.checked-in` | ticketId, slotId, scannedAt, door, result |

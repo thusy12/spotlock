@@ -62,6 +62,42 @@ class StripePaymentGateway implements PaymentGateway {
         }
     }
 
+    @Override
+    public Refund refund(UUID orderId, String intentId, long amount, String currency, String existingRefundId) {
+        if ((!key.startsWith("sk_test_") && !key.startsWith("rk_test_")) || amount <= 0) {
+            throw new Unavailable();
+        }
+        try {
+            StripeRefund result;
+            if (existingRefundId == null) {
+                var form = new LinkedMultiValueMap<String, String>();
+                form.add("payment_intent", intentId);
+                form.add("amount", Long.toString(amount));
+                result = stripe.post().uri("/v1/refunds")
+                        .headers(headers -> headers.setBearerAuth(key))
+                        .header("Idempotency-Key", "late-refund-" + orderId)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .body(form).retrieve().body(StripeRefund.class);
+            } else {
+                result = stripe.get().uri("/v1/refunds/{id}", existingRefundId)
+                        .headers(headers -> headers.setBearerAuth(key)).retrieve().body(StripeRefund.class);
+            }
+            if (result == null || result.id() == null || !result.id().startsWith("re_")
+                    || (existingRefundId != null && !existingRefundId.equals(result.id()))
+                    || !intentId.equals(result.intent()) || result.amount() != amount
+                    || !currency.equalsIgnoreCase(result.currency())
+                    || (!"pending".equals(result.status()) && !"succeeded".equals(result.status()))) {
+                throw new Unavailable();
+            }
+            return new Refund(result.id(), "succeeded".equals(result.status()));
+        } catch (RestClientException ex) {
+            throw new Unavailable();
+        }
+    }
+
+    record StripeRefund(String id, @JsonProperty("payment_intent") String intent,
+                        long amount, String currency, String status) {}
+
     static long minorUnits(BigDecimal total, String currency) {
         try {
             // Stripe requires ISK and UGX charges to be whole units encoded with two decimals.

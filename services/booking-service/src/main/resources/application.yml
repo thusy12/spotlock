@@ -2,6 +2,10 @@ server:
   port: ${BOOKING_PORT:8082}
 
 spring:
+  task:
+    scheduling:
+      pool:
+        size: 3
   datasource:
     url: ${BOOKING_DB_URL:jdbc:postgresql://localhost:15432/spotlock_booking}
     username: ${BOOKING_DB_USER:spotlock}

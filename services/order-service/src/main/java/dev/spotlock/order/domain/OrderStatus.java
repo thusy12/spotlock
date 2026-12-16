@@ -11,8 +11,9 @@ public enum OrderStatus {
     public OrderStatus transitionTo(OrderStatus target) {
         boolean allowed = switch (this) {
             case PENDING_PAYMENT -> target == CONFIRMED || target == FAILED || target == EXPIRED;
-            case CONFIRMED -> target == CANCELLED || target == REFUNDED;
-            case FAILED, EXPIRED, CANCELLED, REFUNDED -> false;
+            case CONFIRMED -> target == CANCELLED || target == REFUNDED || target == EXPIRED;
+            case FAILED, EXPIRED -> target == REFUNDED;
+            case CANCELLED, REFUNDED -> false;
         };
 
         if (!allowed) {

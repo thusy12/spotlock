@@ -1,7 +1,7 @@
 package dev.spotlock.booking;
 
 import java.time.Duration;
-import java.time.OffsetDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -27,7 +28,12 @@ import tools.jackson.databind.json.JsonMapper;
 
 import dev.spotlock.booking.adapter.out.messaging.OutboxPublisher;
 import dev.spotlock.booking.adapter.out.persistence.HoldStore;
+import dev.spotlock.booking.adapter.out.persistence.PublicAvailabilityStore;
+import dev.spotlock.events.EventEnvelope;
 import dev.spotlock.events.HoldCreated;
+import dev.spotlock.events.OrderConfirmed;
+
+import static org.awaitility.Awaitility.await;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -51,14 +57,16 @@ class HoldOutboxIT {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionTemplate transactions;
     @Autowired private HoldStore holds;
+    @Autowired private PublicAvailabilityStore availability;
     @Autowired private OutboxPublisher publisher;
     @Autowired private JsonMapper json;
+    @Autowired private KafkaTemplate<String, String> kafka;
     @MockitoBean private JwtDecoder decoder;
 
     @Test
-    void publishesCommittedHoldOnceOnRetryAndRollsBackTheHoldAndEventTogether() {
+    void publishesCommittedHoldOnceOnRetryAndRollsBackTheHoldAndEventTogether() throws Exception {
         UUID tenantId = UUID.randomUUID();
-        UUID slotId = createSlot(tenantId);
+        UUID slotId = SlotFixture.createSlot(jdbc, tenantId, "outbox-demo");
         transactions.executeWithoutResult(transaction -> {
             holds.reserve("outbox-demo", slotId, 2, "rolled-back");
             transaction.setRollbackOnly();
@@ -95,30 +103,29 @@ class HoldOutboxIT {
             assertThat(event.path("payload").path("holdId").asString()).isEqualTo(hold.holdId().toString());
             assertThat(event.path("payload").path("quantity").asInt()).isEqualTo(2);
         }
+
+        var payload = new OrderConfirmed(UUID.randomUUID(), hold.holdId(), slotId, hold.quantity());
+        String key = payload.orderId().toString();
+        String message = json.writeValueAsString(new EventEnvelope<>(UUID.randomUUID(), OrderConfirmed.TYPE,
+                OrderConfirmed.VERSION, Instant.now(), tenantId, key, payload));
+        kafka.send(OrderConfirmed.TOPIC, key, message).get(10, java.util.concurrent.TimeUnit.SECONDS);
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() ->
+                assertThat(jdbc.queryForMap("SELECT held, sold FROM slot WHERE tenant_id = ? AND id = ?",
+                        tenantId, slotId)).containsEntry("held", 0).containsEntry("sold", 2));
+
+        var expiring = holds.reserve("outbox-demo", slotId, 2, "expires");
+        var offering = jdbc.queryForObject("SELECT offering_id FROM slot WHERE tenant_id = ? AND id = ?",
+                UUID.class, tenantId, slotId);
+        var now = Instant.now();
+        assertThat(remaining(offering, now)).isZero();
+        jdbc.update("UPDATE booking_hold SET expires_at = clock_timestamp() WHERE tenant_id = ? AND id = ?",
+                tenantId, expiring.holdId());
+        await().pollInterval(Duration.ofMillis(50)).atMost(Duration.ofSeconds(2))
+                .untilAsserted(() -> assertThat(remaining(offering, now)).isEqualTo(2));
     }
 
-    private UUID createSlot(UUID tenant) {
-        UUID venue = UUID.randomUUID();
-        UUID offering = UUID.randomUUID();
-        UUID slot = UUID.randomUUID();
-        OffsetDateTime start = OffsetDateTime.now().plusDays(1);
-        jdbc.update("""
-                INSERT INTO tenant (id, slug, name, country, currency, time_zone)
-                VALUES (?, 'outbox-demo', 'Demo', 'LK', 'LKR', 'Asia/Colombo')
-                """, tenant);
-        jdbc.update("""
-                INSERT INTO venue (tenant_id, id, name, address, time_zone)
-                VALUES (?, ?, 'Studio', '1 Main Street', 'Asia/Colombo')
-                """, tenant, venue);
-        jdbc.update("""
-                INSERT INTO offering (tenant_id, id, venue_id, type, name, duration_minutes,
-                    capacity, max_per_order, status, price_tiers)
-                VALUES (?, ?, ?, 'CLASS', 'Pottery', 60, 4, 4, 'PUBLISHED', '[]'::jsonb)
-                """, tenant, offering, venue);
-        jdbc.update("""
-                INSERT INTO slot (tenant_id, id, offering_id, starts_at, ends_at, capacity, status)
-                VALUES (?, ?, ?, ?, ?, 4, 'OPEN')
-                """, tenant, slot, offering, start, start.plusHours(1));
-        return slot;
+    private int remaining(UUID offering, Instant now) {
+        return availability.availability("outbox-demo", offering, now, now.plus(Duration.ofDays(2)), now)
+                .orElseThrow().slots().getFirst().remainingCapacity();
     }
 }

@@ -39,23 +39,25 @@ class StripeWebhook {
         try {
             verify(header, body);
             var event = json.readTree(body);
-            if (!"payment_intent.succeeded".equals(event.path("type").asString(""))) {
+            var type = event.path("type").asString("");
+            boolean failed = "payment_intent.payment_failed".equals(type);
+            if (!failed && !"payment_intent.succeeded".equals(type)) {
                 return;
             }
             var intent = event.path("data").path("object");
-            var amount = intent.path("amount_received");
+            var amount = intent.path(failed ? "amount" : "amount_received");
             var id = event.path("id").asString("");
             var payment = intent.path("id").asString("");
             var currency = intent.path("currency").asString("");
             if (!event.path("livemode").isBoolean() || event.path("livemode").asBoolean()
                     || !intent.path("livemode").isBoolean() || intent.path("livemode").asBoolean()
-                    || !"succeeded".equals(intent.path("status").asString(""))
+                    || !(failed ? "requires_payment_method" : "succeeded").equals(intent.path("status").asString(""))
                     || !id.startsWith("evt_") || !payment.startsWith("pi_")
                     || !currency.matches("[a-z]{3}") || !amount.isIntegralNumber() || !amount.canConvertToLong()) {
                 throw new IllegalArgumentException();
             }
             var order = UUID.fromString(intent.path("metadata").path("order_id").asString(""));
-            payments.confirm(id, order, payment, currency, amount.asLong());
+            payments.process(id, order, payment, currency, amount.asLong(), failed);
         } catch (IllegalArgumentException | JacksonException exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid Stripe webhook.");
         }

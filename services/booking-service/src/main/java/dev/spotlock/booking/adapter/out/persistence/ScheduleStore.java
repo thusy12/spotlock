@@ -98,9 +98,17 @@ public class ScheduleStore {
         List<Object[]> removed = existing.stream().filter(start -> !retained.contains(start))
                 .map(start -> new Object[] {key.tenantId(), key.offeringId(), utc(start)}).toList();
         if (!removed.isEmpty()) {
+            // A hold remains part of the booking history even after it releases capacity.
             jdbc.batchUpdate("""
-                    DELETE FROM slot WHERE tenant_id = ? AND offering_id = ? AND starts_at = ?
-                    AND held = 0 AND sold = 0
+                    UPDATE slot s SET status = 'CANCELLED', version = version + 1
+                    WHERE tenant_id = ? AND offering_id = ? AND starts_at = ?
+                      AND held = 0 AND sold = 0 AND status <> 'CANCELLED'
+                      AND EXISTS (SELECT 1 FROM booking_hold h WHERE h.tenant_id = s.tenant_id AND h.slot_id = s.id)
+                    """, removed);
+            jdbc.batchUpdate("""
+                    DELETE FROM slot s WHERE tenant_id = ? AND offering_id = ? AND starts_at = ?
+                      AND held = 0 AND sold = 0
+                      AND NOT EXISTS (SELECT 1 FROM booking_hold h WHERE h.tenant_id = s.tenant_id AND h.slot_id = s.id)
                     """, removed);
         }
 
