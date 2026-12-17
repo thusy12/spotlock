@@ -5,6 +5,7 @@ export interface PublishedOffering {
   description: string | null
   type: string
   durationMinutes: number
+  priceTiers: Array<PriceTier>
 }
 
 export interface AvailableSlot {
@@ -30,4 +31,14 @@ export interface Hold {
   slotId: string
   quantity: number
   expiresAt: string
+}
+
+export interface PriceTier {
+  name: string
+  price: Money
+}
+
+export interface Money {
+  amount: number
+  currency: string
 }

@@ -6,6 +6,7 @@ import { Card, CardContent } from './components/ui/card'
 import { availabilityUrl, capacityLabel, getJson, groupDays, offeringsUrl, validSlug } from './availability'
 import type { Availability, Offering } from './availability'
 import { HoldSummary, ReserveControls, useReservation, type Picker } from './reservation'
+import { Checkout, TicketPage } from './checkout'
 import './index.css'
 
 const base = import.meta.env.VITE_GATEWAY_URL || 'http://127.0.0.1:8080'
@@ -87,7 +88,10 @@ function Schedule({ slug, activity }: { slug: string; activity: Offering }) {
     </div>
     <p className="subtitle">{activity.description}</p>
     {picker.reservation
-      ? <HoldSummary reservation={picker.reservation} expire={picker.expire} />
+      ? <>
+        <HoldSummary reservation={picker.reservation} expire={picker.expire} />
+        <Checkout base={base} slug={slug} activity={activity} reservation={picker.reservation} />
+      </>
       : <>
         {query.isPending && <p role="status">Loading times…</p>}
         {query.isError && <Problem error={query.error} retry={query.refetch} />}
@@ -137,8 +141,13 @@ function Studio() {
   </>
 }
 
+if (location.pathname.startsWith('/tickets/') && location.search) {
+  history.replaceState(history.state, '', location.pathname)
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode><QueryClientProvider client={client}><BrowserRouter><Routes>
+    <Route path="/tickets/:orderId" element={<TicketPage base={base} />} />
     <Route path="/:slug?/:id?" element={<Studio />} />
     <Route path="*" element={<Link to="/">Return to the calendar</Link>} />
   </Routes></BrowserRouter></QueryClientProvider></StrictMode>,

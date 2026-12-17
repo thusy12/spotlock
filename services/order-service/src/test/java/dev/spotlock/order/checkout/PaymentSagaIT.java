@@ -101,7 +101,13 @@ class PaymentSagaIT {
             var request = new CheckoutController.Request(hold,
                     new CheckoutController.Customer("Ada", "ada@example.com", null),
                     List.of(new CheckoutController.TierRequest("Adult", 2)));
-            var order = checkout.create(request).getBody().id();
+            var created = checkout.create(request);
+            var order = created.getBody().id();
+            var token = created.getHeaders().getFirst("X-Order-Token");
+            assertThat(checkout.receipt(order, token).getBody().tickets()).isEmpty();
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> checkout.receipt(order, token + "x"))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                    .hasMessageContaining("404");
             payments.process("evt_saga", order, "pi_saga", "lkr", 2500, false);
             payments.process("evt_saga", order, "pi_saga", "lkr", 2500, false);
 
@@ -114,6 +120,10 @@ class PaymentSagaIT {
                         (row, index) -> signer.verify(row.getString(2), tenant, order, slot,
                                 row.getObject(1, UUID.class)), order)).containsExactly(true, true);
             });
+            var receipt = checkout.receipt(order, token);
+            assertThat(receipt.getHeaders().getCacheControl()).contains("no-store");
+            assertThat(receipt.getBody().tickets()).extracting(OrderStore.IssuedTicket::position)
+                    .containsExactly(1, 2);
             assertThat(orders.queryForObject("SELECT count(*) FROM order_outbox WHERE message_key = ?",
                     Integer.class, order.toString())).isOne();
         } finally {

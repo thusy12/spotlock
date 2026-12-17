@@ -1,0 +1,44 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { checkout, receipt, selections, ticketState } from '../src/orders.ts'
+
+const base = 'http://localhost:8080'
+const guest = { name: 'Ada', email: 'ada@example.com', phone: null }
+test('combine ticket tiers while preserving the held quantity', () => {
+  assert.deepEqual(selections(['Adult', 'Child', 'Adult']), [
+    { name: 'Adult', quantity: 2 }, { name: 'Child', quantity: 1 },
+  ])
+})
+
+test('checkout leaves amounts to the server and uses a header for guest access', async t => {
+  const order = { id: 'order', status: 'CONFIRMED', total: 0, currency: 'LKR' }
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (init.method === 'POST') {
+      assert.equal(url.pathname, '/public/orders')
+      assert.deepEqual(JSON.parse(init.body), { holdId: 'hold', customer: guest, tiers: [{ name: 'Free', quantity: 1 }] })
+      return Response.json(order, { status: 201, headers: { 'X-Order-Token': 'guest-token' } })
+    }
+    assert.equal(url.href, base + '/public/orders/order')
+    assert.equal(init.headers['X-Order-Token'], 'guest-token')
+    assert.equal(init.cache, 'no-store')
+    return Response.json({ ...order, tickets: [] })
+  })
+  const created = await checkout(base, 'hold', guest, ['Free'])
+  assert.equal(ticketState(await receipt(base, created.order.id, created.token), Date.now()), 'issuing')
+})
+
+test('a QR appears only after confirmation and ticket issuance', () => {
+  const data = { status: 'PENDING_PAYMENT', holdExpiresAt: '2026-01-01T00:00:00Z', tickets: [{ position: 1 }] }
+  assert.equal(ticketState(data, 0), 'waiting')
+  assert.equal(ticketState(data, Date.parse(data.holdExpiresAt)), 'expired')
+  assert.equal(ticketState({ ...data, status: 'CONFIRMED' }, 0), 'ready')
+  assert.equal(ticketState({ ...data, status: 'FAILED' }, 0), 'failed')
+  assert.equal(ticketState({ ...data, status: 'REFUNDED' }, 0), 'refunded')
+})
+
+test('an expired hold and a missing access token block checkout', async t => {
+  const responses = [new Response(null, { status: 404 }), Response.json({})]
+  t.mock.method(globalThis, 'fetch', async () => responses.shift())
+  await assert.rejects(checkout(base, 'hold', guest, ['Adult']), /hold has ended/)
+  await assert.rejects(checkout(base, 'hold', guest, ['Adult']), /Missing order access/)
+})

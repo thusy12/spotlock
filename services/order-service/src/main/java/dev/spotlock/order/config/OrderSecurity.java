@@ -20,6 +20,7 @@ class OrderSecurity {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(routes -> routes
                         .requestMatchers(HttpMethod.POST, "/public/orders", "/webhooks/stripe").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/public/orders/{id}").permitAll()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(Customizer.withDefaults()))
                 .build();

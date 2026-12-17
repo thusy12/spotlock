@@ -1,0 +1,50 @@
+export type Customer = { name: string; email: string; phone: string | null }
+export type Order = { id: string; status: string; currency: string; total: number; clientSecret?: string }
+export type Receipt = Omit<Order, 'clientSecret'> & {
+  holdExpiresAt: string
+  tickets: { position: number; qrPayload: string }[]
+}
+
+export function selections(names: string[]) {
+  const counts = new Map<string, number>()
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1)
+  return [...counts].map(([name, quantity]) => ({ name, quantity }))
+}
+
+export function money(amount: number, currency: string) {
+  return new Intl.NumberFormat('en-GB', { style: 'currency', currency }).format(amount)
+}
+
+export async function checkout(base: string, holdId: string, customer: Customer, names: string[]) {
+  const response = await fetch(new URL('/public/orders', base), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': holdId },
+    body: JSON.stringify({ holdId, customer, tiers: selections(names) }),
+    signal: AbortSignal.timeout(16000),
+  })
+  if (response.status === 404) throw new Error('This hold has ended. Choose a new time.')
+  if (response.status === 409) throw new Error('Check your booking limit or retry with the original guest details.')
+  if (response.status === 400) throw new Error('Check your email, name and ticket choices.')
+  if (!response.ok) throw new Error('Checkout is unavailable. Retry with the same details before your hold expires.')
+  const token = response.headers.get('X-Order-Token')
+  if (!token) throw new Error('Missing order access. Retry with the same details.')
+  const order: Order = await response.json()
+  return { order, token }
+}
+
+export async function receipt(base: string, id: string, token: string, signal: AbortSignal): Promise<Receipt> {
+  const response = await fetch(new URL('/public/orders/' + encodeURIComponent(id), base), {
+    headers: { 'X-Order-Token': token }, cache: 'no-store', signal,
+  })
+  if (response.status === 404) throw new Error('Order access is invalid or expired.')
+  if (!response.ok) throw new Error('Could not check the order. Please try again.')
+  return response.json()
+}
+
+export function ticketState(data: Receipt, now: number) {
+  if (data.status === 'CONFIRMED') return data.tickets.length ? 'ready' : 'issuing'
+  if (data.status === 'PENDING_PAYMENT') return Date.parse(data.holdExpiresAt) > now ? 'waiting' : 'expired'
+  if (data.status === 'REFUNDED') return 'refunded'
+  if (data.status === 'EXPIRED') return 'expired'
+  return 'failed'
+}

@@ -74,3 +74,12 @@ button:disabled { cursor:not-allowed; opacity:.65; }
 .hold-note { width:100%; border-top:1px solid #b3d7cb; padding-top:12px; font-size:14px; }
 .feedback { margin-top:12px; padding:14px; color:#854008; background:#fef3c7; border-radius:10px; }
 @media(max-width:520px) { .reserve-row .action { width:100%; } }
+.checkout, .receipt { display:grid; gap:16px; margin-top:24px; }
+.checkout label { display:grid; gap:6px; font-weight:600; font-size:14px; }
+.checkout input, .checkout select { max-width:none; width:100%; background:white; margin:0; font-size:16px; font-weight:400; }
+.checkout select { border:1px solid #d7dfdc; border-radius:10px; padding:10px; min-height:44px; }
+.checkout .action { width:100%; }
+.receipt { max-width:600px; padding:clamp(16px,5vw,40px); margin-bottom:40px; background:white; border-radius:18px; overflow-wrap:anywhere; }
+.receipt a:not(.brand) { text-decoration:underline; color:#0f766e; }
+.ticket { display:grid; justify-items:center; border:1px dashed #93bcb1; padding:16px 8px; border-radius:14px; }
+.ticket svg { max-width:100%; height:auto; }
