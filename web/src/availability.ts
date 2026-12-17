@@ -3,6 +3,10 @@ import type { PublishedOffering, Availability, AvailableSlot as Slot } from './b
 export type Offering = PublishedOffering
 export type { Availability }
 
+export function freeOfferings(items: Offering[]) {
+  return items.filter(item => item.priceTiers.length > 0 && item.priceTiers.every(tier => tier.price.amount === 0))
+}
+
 export function validSlug(value: string) {
   return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(value)
 }

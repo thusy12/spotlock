@@ -1,6 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { availabilityUrl, capacityLabel, groupDays, offeringsUrl, getJson } from '../src/availability.ts'
+import { freeOfferings, availabilityUrl, capacityLabel, groupDays, offeringsUrl, getJson } from '../src/availability.ts'
+
+test('free guest demo excludes paid, mixed and missing price tiers', () => {
+  const tour = { priceTiers: [{ price: { amount: 0 } }] }
+  const paid = { priceTiers: [{ price: { amount: 100 } }] }
+  const mixed = { priceTiers: [...tour.priceTiers, ...paid.priceTiers] }
+  assert.deepEqual(freeOfferings([tour, paid, mixed, { priceTiers: [] }]), [tour])
+})
 
 const gateway = 'http://localhost:8080'
 test('tenant URL uses the gateway and rejects path traversal', () => {
