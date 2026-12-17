@@ -8,8 +8,8 @@ const response = await fetch(new URL('/booking/v3/api-docs', gateway))
 if (!response.ok) throw new Error('Gateway returned ' + response.status)
 const { components: { schemas } } = await response.json()
 
-// Only generate the public availability DTOs. Stop on unfamiliar schema shapes.
-const names = ['PublishedOffering', 'AvailableSlot', 'Availability', 'HoldInput', 'Hold', 'PriceTier', 'Money']
+// Generate the booking and console DTOs. Stop on unfamiliar schema shapes.
+const names = ['PublishedOffering', 'AvailableSlot', 'Availability', 'HoldInput', 'Hold', 'PriceTier', 'Money', 'ReportSlot', 'SlotReport']
 function typeOf(field) {
   if (field.$ref) {
     const name = field.$ref.split('/').at(-1)

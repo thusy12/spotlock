@@ -13,9 +13,11 @@
     "@stripe/stripe-js": "^10.5.1",
     "@tanstack/react-query": "^5.81.5",
     "clsx": "^2.1.1",
+    "oidc-client-ts": "^3.5.0",
     "qrcode.react": "^4.2.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "react-oidc-context": "^3.3.1",
     "react-router-dom": "^7.6.3",
     "tailwind-merge": "^3.3.1"
   },

@@ -83,3 +83,4 @@ button:disabled { cursor:not-allowed; opacity:.65; }
 .receipt a:not(.brand) { text-decoration:underline; color:#0f766e; }
 .ticket { display:grid; justify-items:center; border:1px dashed #93bcb1; padding:16px 8px; border-radius:14px; }
 .ticket svg { max-width:100%; height:auto; }
+.console-link { font-size:14px; font-weight:600; border:1px solid #d7dfdc; background:white; padding:10px 14px; border-radius:10px; }

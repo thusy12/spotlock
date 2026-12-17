@@ -42,3 +42,25 @@ export interface Money {
   amount: number
   currency: string
 }
+
+export interface ReportSlot {
+  id: string
+  offeringId: string
+  name: string
+  type: string
+  startsAt: string
+  endsAt: string
+  capacity: number
+  sold: number
+  held: number
+  status: string
+}
+
+export interface SlotReport {
+  business: string
+  timeZone: string
+  today: string
+  from: string
+  to: string
+  slots: Array<ReportSlot>
+}
