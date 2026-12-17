@@ -1,0 +1,21 @@
+spring:
+  application:
+    name: notification-service
+  kafka:
+    bootstrap-servers: ${SPOTLOCK_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+  mail:
+    host: localhost
+    port: 1025
+    properties:
+      "[mail.smtp.connectiontimeout]": 3000
+      "[mail.smtp.timeout]": 5000
+      "[mail.smtp.writetimeout]": 5000
+
+spotlock:
+  order-url: ${SPOTLOCK_ORDER_URL:http://localhost:8083}
+  web-url: ${SPOTLOCK_WEB_URL:http://localhost:5173}
+  secret: ${SPOTLOCK_NOTIFICATION_SECRET}

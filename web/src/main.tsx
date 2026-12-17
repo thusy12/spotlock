@@ -7,6 +7,7 @@ import { availabilityUrl, capacityLabel, getJson, groupDays, offeringsUrl, valid
 import type { Availability, Offering } from './availability'
 import { HoldSummary, ReserveControls, useReservation, type Picker } from './reservation'
 import { Checkout, TicketPage } from './checkout'
+import { emailTicket } from './orders'
 import './index.css'
 
 const base = import.meta.env.VITE_GATEWAY_URL || 'http://127.0.0.1:8080'
@@ -141,13 +142,14 @@ function Studio() {
   </>
 }
 
-if (location.pathname.startsWith('/tickets/') && location.search) {
+const emailLink = emailTicket(location.pathname, location.hash)
+if (location.pathname.startsWith('/tickets/') && (location.search || location.hash)) {
   history.replaceState(history.state, '', location.pathname)
 }
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode><QueryClientProvider client={client}><BrowserRouter><Routes>
-    <Route path="/tickets/:orderId" element={<TicketPage base={base} />} />
+    <Route path="/tickets/:orderId" element={<TicketPage base={base} link={emailLink} />} />
     <Route path="/:slug?/:id?" element={<Studio />} />
     <Route path="*" element={<Link to="/">Return to the calendar</Link>} />
   </Routes></BrowserRouter></QueryClientProvider></StrictMode>,

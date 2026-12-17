@@ -1,6 +1,33 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkout, receipt, selections, ticketState } from '../src/orders.ts'
+import { emailTicket, checkout, receipt, selections, ticketState } from '../src/orders.ts'
+
+test('accept an email fragment only for the linked receipt', () => {
+  const id = '11111111-2222-3333-4444-555555555555'
+  const token = 'guest1.tenant.' + id + '.123.signature'
+  const hash = '#ticket=' + token
+  assert.deepEqual(emailTicket('/tickets/' + id, hash), { id, token })
+  assert.equal(emailTicket('/tickets/' + id.replace('1', '2'), hash), null)
+  assert.equal(emailTicket('/tickets/' + id, ''), null)
+  assert.equal(emailTicket('/demo-studio', hash), null)
+})
+
+test('a rejected email link cannot overwrite a saved ticket', async t => {
+  const storage = { setItem: t.mock.fn() }
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
+  Object.defineProperty(globalThis, 'sessionStorage', { value: storage, configurable: true })
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous)
+    else delete globalThis.sessionStorage
+  })
+  const responses = [new Response(null, { status: 404 }), Response.json({ id: 'order' },
+    { headers: { 'X-Order-Token': 'server-verified' } })]
+  t.mock.method(globalThis, 'fetch', async () => responses.shift())
+  await assert.rejects(receipt(base, 'order', 'forged', undefined, true), /invalid or expired/)
+  assert.equal(storage.setItem.mock.callCount(), 0)
+  await receipt(base, 'order', 'valid', undefined, true)
+  assert.deepEqual(storage.setItem.mock.calls[0].arguments, ['spotlock.email:order', 'server-verified'])
+})
 
 const base = 'http://localhost:8080'
 const guest = { name: 'Ada', email: 'ada@example.com', phone: null }

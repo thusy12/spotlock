@@ -1,3 +1,12 @@
+export function emailTicket(path: string, hash: string) {
+  const id = /^\/tickets\/([a-f0-9-]{36})$/.exec(path)?.[1]
+  const token = new URLSearchParams(hash.slice(1)).get('ticket')
+  if (!id || !token || token.length > 512) return null
+  const parts = token.split('.')
+  if (parts.length !== 5 || parts[0] !== 'guest1' || parts[2] !== id) return null
+  return { id, token }
+}
+
 export type Customer = { name: string; email: string; phone: string | null }
 export type Order = { id: string; status: string; currency: string; total: number; clientSecret?: string }
 export type Receipt = Omit<Order, 'clientSecret'> & {
@@ -32,13 +41,22 @@ export async function checkout(base: string, holdId: string, customer: Customer,
   return { order, token }
 }
 
-export async function receipt(base: string, id: string, token: string, signal: AbortSignal): Promise<Receipt> {
+export async function receipt(base: string, id: string, token: string, signal: AbortSignal, fromEmail = false): Promise<Receipt> {
   const response = await fetch(new URL('/public/orders/' + encodeURIComponent(id), base), {
     headers: { 'X-Order-Token': token }, cache: 'no-store', signal,
   })
   if (response.status === 404) throw new Error('Order access is invalid or expired.')
   if (!response.ok) throw new Error('Could not check the order. Please try again.')
-  return response.json()
+  const data: Receipt = await response.json()
+  const verified = response.headers.get('X-Order-Token')
+  if (fromEmail && verified && data.id === id) {
+    try {
+      sessionStorage.setItem('spotlock.email:' + data.id, verified)
+    } catch {
+      // Still display the receipt when storage is blocked.
+    }
+  }
+  return data
 }
 
 export function ticketState(data: Receipt, now: number) {

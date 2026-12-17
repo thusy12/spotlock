@@ -50,7 +50,8 @@ class CheckoutController {
         var receipt = signer.guestTenant(token, id, Instant.now())
                 .flatMap(tenant -> orders.receipt(tenant, id))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found."));
-        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(receipt);
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .header("X-Order-Token", token).body(receipt);
     }
 
     @PostMapping("/public/orders")

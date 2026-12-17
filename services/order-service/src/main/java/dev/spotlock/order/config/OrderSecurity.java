@@ -21,6 +21,7 @@ class OrderSecurity {
                 .authorizeHttpRequests(routes -> routes
                         .requestMatchers(HttpMethod.POST, "/public/orders", "/webhooks/stripe").permitAll()
                         .requestMatchers(HttpMethod.GET, "/public/orders/{id}").permitAll()
+                        .requestMatchers("/internal/confirmations/{tenant}/{order}").permitAll()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(Customizer.withDefaults()))
                 .build();

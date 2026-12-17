@@ -121,6 +121,7 @@ class PaymentSagaIT {
                                 row.getObject(1, UUID.class)), order)).containsExactly(true, true);
             });
             var receipt = checkout.receipt(order, token);
+            assertThat(receipt.getHeaders().getFirst("X-Order-Token")).isEqualTo(token);
             assertThat(receipt.getHeaders().getCacheControl()).contains("no-store");
             assertThat(receipt.getBody().tickets()).extracting(OrderStore.IssuedTicket::position)
                     .containsExactly(1, 2);

@@ -128,13 +128,13 @@ const messages = {
   failed: 'Booking not completed',
 }
 
-type Details = { holdId: string; token: string; activity: string; date: string; time: string; zone: string; slug: string; offering: string }
+type Details = { emailLink: true; token: string } | { holdId: string; token: string; activity: string; date: string; time: string; zone: string; slug: string; offering: string }
 
 function TicketList({ data, details }: Readonly<{ data: Receipt; details: Details }>) {
   const state = ticketState(data, Date.now())
   return <>
     <h2 role="status">{messages[state]}</h2>
-    <p>{details.activity} · {details.date} · {details.time} ({details.zone})</p>
+    {'activity' in details && <p>{details.activity} · {details.date} · {details.time} ({details.zone})</p>}
     <p>Order {data.id}</p>
     <p>Total {money(data.total, data.currency)}</p>
     {state === 'ready' && data.tickets.map(ticket => <section key={ticket.position} className="ticket">
@@ -142,27 +142,30 @@ function TicketList({ data, details }: Readonly<{ data: Receipt; details: Detail
       <QRCodeSVG value={ticket.qrPayload} size={220} marginSize={4} title={'Ticket ' + ticket.position} />
     </section>)}
     {state === 'ready' && <p>Save your tickets now. This tab can access them for 24 hours.</p>}
-    {state === 'waiting' && <Link to={'/' + details.slug + '/' + details.offering}>Return to checkout</Link>}
+    {state === 'waiting' && 'slug' in details && <Link to={'/' + details.slug + '/' + details.offering}>Return to checkout</Link>}
   </>
 }
 
 function readDetails(orderId: string): Details | null {
   try {
-    return JSON.parse(sessionStorage.getItem(accessKey(orderId)) || 'null')
+    const token = sessionStorage.getItem('spotlock.email:' + orderId)
+    return token ? { emailLink: true, token } : JSON.parse(sessionStorage.getItem(accessKey(orderId)) || 'null')
   } catch {
     return null
   }
 }
 
-export function TicketPage({ base }: Readonly<{ base: string }>) {
+type TicketPageProps = { base: string; link: { id: string; token: string } | null }
+
+export function TicketPage({ base, link }: Readonly<TicketPageProps>) {
   const { orderId = '' } = useParams()
-  const details = readDetails(orderId)
+  const details: Details | null = link?.id === orderId ? { emailLink: true, token: link.token } : readDetails(orderId)
   const query = useQuery({
     queryKey: ['receipt', orderId], enabled: Boolean(details?.token),
     queryFn: async ({ signal }) => {
       if (!details) throw new Error('Missing order access.')
-      const data = await receipt(base, orderId, details.token, signal)
-      if (data.status !== 'PENDING_PAYMENT') forgetHold(base, details.slug, details.offering, details.holdId)
+      const data = await receipt(base, orderId, details.token, signal, link?.id === orderId)
+      if ('holdId' in details && data.status !== 'PENDING_PAYMENT') forgetHold(base, details.slug, details.offering, details.holdId)
       return data
     },
     refetchInterval: query => {
@@ -173,11 +176,11 @@ export function TicketPage({ base }: Readonly<{ base: string }>) {
   })
   return <main className="wrap receipt">
     <Link to="/" className="brand">Spotlock</Link>
-    {!details && <p>Open your ticket in the tab where you checked out.</p>}
+    {!details && <p>Open your ticket in the checkout tab or reopen the email link with browser storage enabled.</p>}
     {details && query.isPending && <p role="status">Checking your order…</p>}
     {details && query.data && <TicketList details={details} data={query.data} />}
     {query.isError && <p role="alert">{query.error.message}</p>}
     {details && <button type="button" className="action" onClick={() => query.refetch()}>Refresh order</button>}
-    <Link to={details ? '/' + details.slug : '/'}>Back to activities</Link>
+    <Link to={details && 'slug' in details ? '/' + details.slug : '/'}>Back to activities</Link>
   </main>
 }
