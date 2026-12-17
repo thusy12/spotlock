@@ -2,19 +2,88 @@
 
 **Every spot, booked once.**
 
-Spotlock is one booking engine for anything with limited capacity at a given time: concert seats, museum
-timed entry, classes and workshops, appointments and room hire. Businesses set up what they offer, put a
-"Book now" button on their website, customers book and pay, staff scan tickets at the door, and AI helps fill
-empty spots and reduce no-shows. A flash-sale waiting room keeps the site up on huge on-sale days.
+Spotlock lets people reserve a place in a class or timed session, pay and receive a signed QR ticket.
+A temporary hold protects the selected spots while the guest checks out. If the hold expires,
+the spots become available again.
 
-> Status: **Phase 1 booking core is implemented.** Release verification and documentation are in progress.
+[Try the live demo](https://spotlock-thusy12.pages.dev) | [Browse v0.3.0](https://github.com/thusy12/spotlock/tree/v0.3.0) | [Run locally](#run-the-local-supporting-services) | [Architecture](#architecture)
 
-## Goals
+## Try a booking
 
-1. A portfolio project that demonstrates modern, enterprise-grade engineering (Java, Spring Boot microservices,
-   Kafka, OAuth2/JWT, React, AI/ML + MCP, TDD, CI/CD, cloud).
-2. Runs at **$0** today, with a live demo.
-3. Designed so it can become a real product later: paid infrastructure is a configuration switch, not a rewrite.
+1. Choose **Studio Tour** for a free ticket or **Clay & Wheel** to try a [Stripe sandbox card](https://docs.stripe.com/testing).
+2. Select a date, time and quantity. Choose **Reserve** to hold the spots for up to eight minutes.
+3. Enter fictional guest details. Confirm the free booking or complete the sandbox payment.
+4. Wait for the ticket, then refresh the same tab. The ticket stays accessible there for 24 hours.
+
+Use test cards only. Mailpit captures confirmation emails internally. The public demo is guest-only.
+The [local owner console](#open-the-owner-console) supports daily and weekly schedules, booking search and confirmation resends.
+
+![Clay and Wheel calendar with a morning session selected and available spots for each time](docs/images/calendar.png)
+
+| Studio Tour checkout | Confirmed ticket |
+| --- | --- |
+| ![Guest checkout with the hold timer and a free ticket selected](docs/images/checkout.png) | ![Studio Tour confirmation with the order ID and QR code hidden for privacy](docs/images/ticket.png) |
+
+## Architecture
+
+### C4 system context
+
+```mermaid
+C4Context
+    Person(guest, "Guest", "Books a place and retrieves a ticket")
+    Person(owner, "Owner", "Reviews bookings in the local console")
+    System(spotlock, "Spotlock", "Manages availability, checkout and tickets")
+    System_Ext(stripe, "Stripe sandbox", "Processes test payments")
+    Rel(guest, spotlock, "Reserves spots")
+    Rel(owner, spotlock, "Manages bookings")
+    Rel(spotlock, stripe, "Payments")
+    UpdateRelStyle(guest, spotlock, $offsetX="-95")
+    UpdateRelStyle(owner, spotlock, $offsetX="55", $offsetY="-5")
+    UpdateRelStyle(spotlock, stripe, $offsetX="-27", $offsetY="-24")
+    UpdateLayoutConfig($c4ShapeInRow="2")
+```
+
+### C4 container view
+
+The React app runs in the browser. Cloudflare Pages serves the public build. Caddy terminates
+HTTPS on the Oracle ARM64 VM and forwards guest requests and Stripe webhooks to the gateway.
+The backend runs on Java 21 and Spring Boot. Local development uses the gateway directly.
+
+```mermaid
+flowchart TB
+    web["React + TypeScript<br/>Guest calendar and owner console"]
+    auth["Keycloak<br/>Owner sign-in"]
+    stripe["Stripe sandbox"]
+    web -->|Owner login| auth
+    web -->|HTTP API| gateway
+    stripe -->|Signed webhooks| gateway
+    gateway["Spring Cloud Gateway"] -->|Rate limits| redis[("Redis")]
+    gateway -->|Availability and holds| booking["Booking service"]
+    gateway -->|Checkout and tickets| orders["Order service"]
+    orders -->|Check hold| booking
+    booking --> bookingdb[("PostgreSQL<br/>Bookings")]
+    orders --> orderdb[("PostgreSQL<br/>Orders")]
+    booking <-->|Hold and order events| kafka["Kafka"]
+    orders <-->|Order and hold events| kafka
+    kafka -->|Confirmations| notify["Notification service"]
+    orders -->|Payments and refunds| stripe
+    notify -->|SMTP| mail["Mailpit"]
+    classDef service fill:#115e59,color:#ffffff,stroke:#134e4a
+    classDef storage fill:#e6f4f1,color:#134e4a,stroke:#0f766e
+    class gateway,booking,orders,notify service
+    class bookingdb,orderdb,kafka,redis storage
+```
+
+**When does a payment become a ticket?** The order service verifies the Stripe webhook and
+publishes the order result through its transactional outbox. The booking service converts
+an active hold into sold spots. Only then does the order service issue signed tickets.
+If payment arrives too late, Spotlock requests a refund and leaves the released spots available.
+
+The notification service fetches delivery details from the internal order API. This keeps the guest's
+email address and private ticket link out of Kafka.
+
+See the [architecture notes](docs/03-architecture.md), [event contracts](docs/05-api-and-events.md)
+and [deployment guide](docs/07-cost-and-deployment.md#guest-demo-deployment).
 
 ## Run the local supporting services
 
@@ -30,7 +99,7 @@ All five services should report `healthy`. Published ports are bound to the loca
 | Service | Address on your machine | What it does |
 |---|---|---|
 | PostgreSQL | `localhost:15432` | Stores bookings. Database `spotlock_booking`, user `spotlock`, password from `POSTGRES_PASSWORD`. |
-| Redis | `localhost:6379` | Supports rate limits and reservations. |
+| Redis | `localhost:6379` | Stores gateway rate-limit counters. |
 | Kafka | `localhost:9092` | Carries events between services. Other Compose containers use `kafka:29092`. |
 | Keycloak | http://localhost:8081 | Local admin console. Sign in with `admin` and the password from `KEYCLOAK_ADMIN_PASSWORD`. The Spotlock realm contains the local demo logins below. |
 | Mailpit | http://localhost:8025 | Shows test email. Use SMTP port `1025` to send mail to it. |
@@ -196,10 +265,7 @@ skips older orders missing session times and records delivery after SMTP accepts
 the message. A crash between SMTP acceptance and acknowledgement can cause a
 duplicate email. Use Mailpit locally so no mail leaves your machine.
 
-For the hosted demo we selected [Resend](https://resend.com/pricing) for its
-free tier and [SMTP relay](https://resend.com/docs/send-with-smtp). Hosted
-delivery still needs a verified sender, credentials, TLS and public HTTPS URLs.
-This configuration only targets Mailpit.
+Both the local stack and the hosted demo use Mailpit. Real email delivery would require a verified sender and an SMTP provider.
 
 ## What the booking core supports
 
