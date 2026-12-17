@@ -6,7 +6,8 @@
     "dev": "vite --port 5173 --strictPort",
     "build": "tsc --noEmit && vite build",
     "generate": "node scripts/generate.mjs",
-    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "test:e2e": "playwright test tests/booking.spec.ts --output=target/playwright"
   },
   "dependencies": {
     "@stripe/react-stripe-js": "^8.0.1",
@@ -22,6 +23,7 @@
     "tailwind-merge": "^3.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@types/react": "^19.1.10",
     "@types/react-dom": "^19.1.6",
     "postcss": "^8.5.6",

@@ -31,7 +31,9 @@ class ConfirmationListener {
     @KafkaListener(topics = OrderConfirmed.TOPIC, groupId = "notification-confirmations")
     public void receive(String message) {
         var event = json.readTree(message);
-        if (!OrderConfirmed.TYPE.equals(event.path("type").asString(""))
+        String type = event.path("type").asString("");
+        boolean resend = "order.confirmation.resend".equals(type);
+        if ((!OrderConfirmed.TYPE.equals(type) && !resend)
                 || event.path("version").asInt(0) != OrderConfirmed.VERSION) {
             return;
         }

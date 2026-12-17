@@ -134,7 +134,8 @@ While the hold is active, repeating the same checkout resumes the saved order an
 | GET | `/public/orders/{id}` | guest with `X-Order-Token` returned by POST (24 hours) | Order status, total and issued QR tickets | TKT-2 |
 | POST | `/public/orders/{id}/cancel?token=` | customer | Cancel within policy | WL-1, PAY-5 |
 | POST | `/webhooks/stripe` | Stripe (signature verified) | Payment events | PAY-1, PAY-6 |
-| GET | `/orders` | STAFF+ | Search bookings | RPT-3 |
+| GET | `/orders` | STAFF+ | List one week by local `from` date, IANA `zone` and optional `status` | RPT-3 |
+| POST | `/orders/{id}/resend` | STAFF+ | Queue a confirmation to the original recipient after a previous delivery | NOT-1 |
 | POST | `/orders/{id}/cancel` | MANAGER+ | Staff cancel with refund choice | WL-1, PAY-5 |
 | POST | `/orders/walk-in` | STAFF+ | Walk-in booking paid offline | RPT-5 |
 | POST | `/check-ins` | STAFF | Validate a scanned QR `{ payload, door, deviceId }` → result | TKT-3 |

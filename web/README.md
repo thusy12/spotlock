@@ -52,3 +52,25 @@ rebuild the preview. Keep secret keys on the server. Forward events with
 listener signing secret on the order service before starting it. Use a
 [Stripe test card](https://docs.stripe.com/testing) on a paid class.
 Verify that tickets appear only after server confirmation and issuance.
+
+## Manage bookings and embed the booking button
+
+Sign into the console and select Bookings. Choose a week, filter by status or
+search by guest, activity or order ID. Confirmations can be resent after
+delivery and before the session ends. Check Mailpit for the new message.
+Cancellation is a disabled preview. Orders predating schedule snapshots
+do not appear in the weekly report.
+
+Open http://localhost:5173/widget-demo.html or embed the following on another
+page. Replace the script origin with the hosted app URL when deploying.
+The optional offering attribute accepts an offering UUID.
+
+```html
+<script defer src="http://localhost:5173/spotlock-widget.js"></script>
+<spotlock-booking business="demo-studio" label="Book a spot"></spotlock-booking>
+```
+
+With the preview and services running and Studio Tour seeded, run
+`npx playwright install chromium` and `npm run test:e2e` from web.
+The test creates one real free demo booking and verifies the QR after refresh.
+On Windows set `$env:SPOTLOCK_BROWSER='msedge'` to use installed Edge.

@@ -22,3 +22,8 @@
 .session p { font-size:13px; }
 @media(max-width:1100px) { .week-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px; } }
 @media(max-width:620px) { .week-grid { grid-template-columns:1fr; } .console-summary dl { grid-template-columns:repeat(2,1fr); } }
+.booking-panel .session { margin-top:16px; display:grid; grid-template-columns:1fr 1fr auto; align-items:center; gap:14px; }
+.booking-panel input { max-width:100%; }
+.booking-panel button:disabled { opacity:.55; cursor:default; }
+.booking-panel .console-tools { margin:16px 0; }
+@media (max-width:900px) { .booking-panel .session { grid-template-columns:1fr; } }
