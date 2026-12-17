@@ -34,6 +34,6 @@ until_ready
 "${db[@]}" < infra/demo-studio.sql
 "${db[@]}" < infra/demo-checkout.sql
 cd web
-npx vite preview --host localhost --port 5173 --strictPort &
+./node_modules/.bin/vite preview --host localhost --port 5173 --strictPort &
 wait_http http://localhost:5173/widget-demo.html
 npm run test:e2e
