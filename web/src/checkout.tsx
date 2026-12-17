@@ -128,7 +128,7 @@ const messages = {
   failed: 'Booking not completed',
 }
 
-type Details = { token: string } | { holdId: string; token: string; activity: string; date: string; time: string; zone: string; slug: string; offering: string }
+type Details = { emailLink: true; token: string } | { holdId: string; token: string; activity: string; date: string; time: string; zone: string; slug: string; offering: string }
 
 function TicketList({ data, details }: Readonly<{ data: Receipt; details: Details }>) {
   const state = ticketState(data, Date.now())
@@ -149,20 +149,22 @@ function TicketList({ data, details }: Readonly<{ data: Receipt; details: Detail
 function readDetails(orderId: string): Details | null {
   try {
     const token = sessionStorage.getItem('spotlock.email:' + orderId)
-    return JSON.parse(sessionStorage.getItem(accessKey(orderId)) || 'null') ?? (token ? { token } : null)
+    return token ? { emailLink: true, token } : JSON.parse(sessionStorage.getItem(accessKey(orderId)) || 'null')
   } catch {
     return null
   }
 }
 
-export function TicketPage({ base }: Readonly<{ base: string }>) {
+type TicketPageProps = { base: string; link: { id: string; token: string } | null }
+
+export function TicketPage({ base, link }: Readonly<TicketPageProps>) {
   const { orderId = '' } = useParams()
-  const details = readDetails(orderId)
+  const details: Details | null = link?.id === orderId ? { emailLink: true, token: link.token } : readDetails(orderId)
   const query = useQuery({
     queryKey: ['receipt', orderId], enabled: Boolean(details?.token),
     queryFn: async ({ signal }) => {
       if (!details) throw new Error('Missing order access.')
-      const data = await receipt(base, orderId, details.token, signal)
+      const data = await receipt(base, orderId, details.token, signal, link?.id === orderId)
       if ('holdId' in details && data.status !== 'PENDING_PAYMENT') forgetHold(base, details.slug, details.offering, details.holdId)
       return data
     },

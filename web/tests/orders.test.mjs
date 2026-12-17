@@ -12,6 +12,23 @@ test('accept an email fragment only for the linked receipt', () => {
   assert.equal(emailTicket('/demo-studio', hash), null)
 })
 
+test('a rejected email link cannot overwrite a saved ticket', async t => {
+  const storage = { setItem: t.mock.fn() }
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
+  Object.defineProperty(globalThis, 'sessionStorage', { value: storage, configurable: true })
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous)
+    else delete globalThis.sessionStorage
+  })
+  const responses = [new Response(null, { status: 404 }), Response.json({ id: 'order' },
+    { headers: { 'X-Order-Token': 'server-verified' } })]
+  t.mock.method(globalThis, 'fetch', async () => responses.shift())
+  await assert.rejects(receipt(base, 'order', 'forged', undefined, true), /invalid or expired/)
+  assert.equal(storage.setItem.mock.callCount(), 0)
+  await receipt(base, 'order', 'valid', undefined, true)
+  assert.deepEqual(storage.setItem.mock.calls[0].arguments, ['spotlock.email:order', 'server-verified'])
+})
+
 const base = 'http://localhost:8080'
 const guest = { name: 'Ada', email: 'ada@example.com', phone: null }
 test('combine ticket tiers while preserving the held quantity', () => {
