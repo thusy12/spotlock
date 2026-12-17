@@ -1,0 +1,7 @@
+{$API_HOST} {
+	@guest path /public/* /webhooks/stripe
+	handle @guest {
+		reverse_proxy gateway:8080
+	}
+	respond 404
+}

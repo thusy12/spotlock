@@ -1,0 +1,106 @@
+name: spotlock-demo
+
+x-app: &app
+  platform: linux/arm64
+  restart: unless-stopped
+  mem_limit: 768m
+  read_only: true
+  tmpfs: [/tmp]
+
+x-core: &core
+  SPOTLOCK_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+  SPOTLOCK_ISSUER_URI: http://keycloak:8080/realms/spotlock
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+
+services:
+  postgres:
+    restart: unless-stopped
+    ports: !reset []
+    volumes:
+      - ./init-order.sql:/docker-entrypoint-initdb.d/order.sql:ro
+  kafka:
+    restart: unless-stopped
+    ports: !reset []
+  keycloak:
+    restart: unless-stopped
+    ports: !reset []
+    environment:
+      SPOTLOCK_ORDER_CLIENT_SECRET: ${SPOTLOCK_ORDER_CLIENT_SECRET:?required}
+    volumes:
+      - ./demo-realm.json:/opt/keycloak/data/import/spotlock-realm.json:ro
+  redis:
+    restart: unless-stopped
+    ports: !reset []
+  mailpit:
+    restart: unless-stopped
+    ports: !reset []
+
+  booking:
+    <<: *app
+    build:
+      context: ../services/booking-service/target
+      dockerfile: ../../../infra/Dockerfile
+    environment:
+      <<: *core
+      BOOKING_DB_URL: jdbc:postgresql://postgres:5432/spotlock_booking
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      keycloak: {condition: service_healthy}
+
+  orders:
+    <<: *app
+    build:
+      context: ../services/order-service/target
+      dockerfile: ../../../infra/Dockerfile
+    environment:
+      <<: *core
+      ORDER_DB_URL: jdbc:postgresql://postgres:5432/spotlock_order
+      SPOTLOCK_BOOKING_URL: http://booking:8082
+      SPOTLOCK_ORDER_CLIENT_SECRET: ${SPOTLOCK_ORDER_CLIENT_SECRET:?required}
+      SPOTLOCK_NOTIFICATION_SECRET: ${SPOTLOCK_NOTIFICATION_SECRET:?required}
+      SPOTLOCK_TICKET_SIGNING_KEY: ${SPOTLOCK_TICKET_SIGNING_KEY:?required}
+      SPOTLOCK_STRIPE_TEST_KEY: ${SPOTLOCK_STRIPE_TEST_KEY:-}
+      SPOTLOCK_STRIPE_WEBHOOK_SECRET: ${SPOTLOCK_STRIPE_WEBHOOK_SECRET:-}
+    depends_on: [booking]
+
+  notifications:
+    <<: *app
+    build:
+      context: ../services/notification-service/target
+      dockerfile: ../../../infra/Dockerfile
+    environment:
+      SPOTLOCK_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SPOTLOCK_ORDER_URL: http://orders:8083
+      SPOTLOCK_WEB_URL: https://${PAGES_HOST:-demo.invalid}
+      SPOTLOCK_NOTIFICATION_SECRET: ${SPOTLOCK_NOTIFICATION_SECRET:?required}
+      SPRING_MAIL_HOST: mailpit
+    depends_on: [orders, mailpit]
+
+  gateway:
+    ports: ["127.0.0.1:18080:8080"]
+    <<: *app
+    build:
+      context: ../services/gateway/target
+      dockerfile: ../../../infra/Dockerfile
+    environment:
+      SPOTLOCK_REDIS_HOST: redis
+      SPOTLOCK_BOOKING_URL: http://booking:8082
+      SPOTLOCK_ORDER_URL: http://orders:8083
+      SPOTLOCK_ISSUER_URI: http://keycloak:8080/realms/spotlock
+      SPOTLOCK_GATEWAY_ALLOWED_ORIGINS: https://${PAGES_HOST:-demo.invalid}
+    depends_on: [orders, redis]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      API_HOST: ${API_HOST:-demo.invalid}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [gateway]
+
+volumes:
+  caddy-data:

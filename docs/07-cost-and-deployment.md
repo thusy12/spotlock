@@ -82,3 +82,64 @@ screenshots, then `terraform destroy`. Expected $0–5.
 4. Secrets only in `.env` (git-ignored) and GitHub Secrets.
 5. Read free-tier terms before sign-up; Oracle may reclaim idle Always Free instances (pay-as-you-go upgrade keeps
    free resources free and avoids reclamation — verify current terms).
+
+## Guest demo deployment
+
+Use a dedicated Ubuntu ARM64 VM with Docker Engine, Compose v2 supporting `!reset`, Buildx,
+Python 3, curl and OpenSSL. Verify the VM's SSH host key before connecting. The SSH user
+needs non-interactive sudo for Docker. Keep the existing local Compose stack separate.
+
+### Private rehearsal
+
+From the repository root in PowerShell, with Java 21, Docker and Node 24 available, run
+
+```powershell
+.\mvnw.cmd clean verify
+# Continue only after BUILD SUCCESS.
+npm.cmd ci --prefix web
+.\infra\deploy-demo.ps1 -SshTarget ubuntu@<vm>
+ssh ubuntu@<vm> 'cd spotlock-demo && python3 infra/demo-smoke.py'
+```
+
+The upload checks SHA-256 before installing each JAR under `~/spotlock-demo`. Use
+`-ConfigOnly` to reuse matching remote JARs. The first run generates private credentials
+in the VM's `.env` and initializes both databases on a fresh volume. Preserve this file
+and the volumes across deployments. The seed adds two weeks of slots once and leaves
+existing bookings alone. Each smoke run reserves one free Studio Tour spot and checks for
+a confirmed ticket with a QR payload. Mailpit captures demo mail internally.
+
+### Public rehearsal
+
+1. Point a [DuckDNS](https://www.duckdns.org/) hostname at the VM's public IPv4 address.
+   Allow inbound TCP 80 and 443 to Caddy in Oracle networking. Keep SSH restricted.
+   The gateway binds to VM loopback on 18080. Other service ports stay inside Compose.
+2. Create a [Cloudflare Pages Direct Upload project](https://developers.cloudflare.com/pages/get-started/direct-upload/)
+   with production branch `main`. Sign in on the deployment workstation with
+   `npx.cmd --yes wrangler@4.175.0 login --scopes account:read user:read pages:write`.
+3. For a free-only preview, set just `API_HOST` and `PAGES_HOST` in the VM's `.env`.
+   Use `-Mode free` instead of `-Mode public` and pass `-FreeOnly` to the Pages script.
+   This disables Stripe in the order service and hides paid activities in the guest UI.
+   For paid testing, follow the remaining Stripe steps.
+4. In the [Stripe sandbox](https://docs.stripe.com/webhooks), register
+   `https://<api-host>/webhooks/stripe` for `payment_intent.succeeded` and
+   `payment_intent.payment_failed`. Use only sandbox credentials. Edit the VM's
+   `~/spotlock-demo/.env` privately. Keep the generated entries and add one line each
+   for `API_HOST` and `PAGES_HOST` (bare hostnames without a scheme or slash),
+   `SPOTLOCK_STRIPE_TEST_KEY` and `SPOTLOCK_STRIPE_WEBHOOK_SECRET`. Set
+   `VITE_STRIPE_PUBLISHABLE_KEY` to the matching public test key in the local shell.
+   Never put the secret key or webhook signing secret in the web build.
+5. Run the following from the same verified checkout. Omit `-Publish` to test and build
+   the guest site in `web/target/pages` without uploading.
+
+```powershell
+.\infra\deploy-demo.ps1 -SshTarget ubuntu@<vm> -ConfigOnly -Mode public
+.\infra\deploy-pages.ps1 -ApiHost <api-host> -Project <pages-project> -Publish
+```
+
+Open the production Pages URL. Check the free tour and a paid class with a
+[Stripe test card](https://docs.stripe.com/testing). Confirm webhook delivery and a QR
+ticket that survives refresh. Verify that the public API returns 404 for Swagger and
+owner routes. The guest build hides the console. Keycloak runs in development mode
+inside the demo network. Use synthetic data only. To take the API offline, run
+`ssh ubuntu@<vm> 'cd spotlock-demo && bash infra/demo-vm.sh private'`. This stops Caddy
+and leaves the databases and the static Pages deployment in place.
