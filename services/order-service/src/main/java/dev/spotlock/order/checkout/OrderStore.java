@@ -49,15 +49,15 @@ class OrderStore {
         var expiresAt = hold.expiresAt().atOffset(ZoneOffset.UTC);
         int inserted = jdbc.update("""
                 INSERT INTO checkout_order (id, tenant_id, hold_id, slot_id, hold_expires_at, status,
-                        customer_name, customer_email, customer_phone, currency, subtotal, fees, total, tier_snapshot, starts_at, ends_at)
-                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?
+                        customer_name, customer_email, customer_phone, currency, subtotal, fees, total, tier_snapshot, starts_at, ends_at, cancellation_policy)
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?, ?
                 WHERE CAST(? AS timestamptz) > clock_timestamp()
                 ON CONFLICT (hold_id) DO NOTHING
                 """, order.id(), hold.tenantId(), order.holdId(), hold.slotId(), expiresAt, order.status().name(),
                 customer.name().trim(), customer.email().trim(), customer.phone(), order.currency(),
                 order.subtotal(), order.fees(), order.total(), json.writeValueAsString(order.tiers()),
                 hold.startsAt() == null ? null : hold.startsAt().atOffset(ZoneOffset.UTC),
-                hold.endsAt() == null ? null : hold.endsAt().atOffset(ZoneOffset.UTC), expiresAt);
+                hold.endsAt() == null ? null : hold.endsAt().atOffset(ZoneOffset.UTC), hold.cancellationPolicy(), expiresAt);
         if (inserted == 1) {
             // Count other orders only. A rejected insert rolls back before any outbox or Stripe work.
             long previous = jdbc.queryForObject("""

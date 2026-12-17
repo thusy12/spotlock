@@ -72,7 +72,12 @@ class BookingHoldClient {
 
     record Token(@JsonProperty("access_token") String value) {}
     record Hold(UUID tenantId, UUID slotId, int quantity, int maxPerOrder, Instant expiresAt, List<PriceTier> priceTiers,
-                Instant startsAt, Instant endsAt) {
+                Instant startsAt, Instant endsAt, String cancellationPolicy) {
+        Hold(UUID tenantId, UUID slotId, int quantity, int maxPerOrder, Instant expiresAt, List<PriceTier> tiers,
+             Instant startsAt, Instant endsAt) {
+            this(tenantId, slotId, quantity, maxPerOrder, expiresAt, tiers, startsAt, endsAt, null);
+        }
+
         Hold(UUID tenantId, UUID slotId, int quantity, int maxPerOrder, Instant expiresAt, List<PriceTier> tiers) {
             this(tenantId, slotId, quantity, maxPerOrder, expiresAt, tiers, null, null);
         }

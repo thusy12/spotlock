@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js'
 import { loadStripe } from '@stripe/stripe-js'
 import { QRCodeSVG } from 'qrcode.react'
 import type { Offering } from './availability'
 import { forgetHold, type Reservation } from './reservation'
-import { checkout, money, receipt, ticketState, type Customer, type Receipt } from './orders'
+import { cancellation, checkout, money, receipt, ticketState, type Customer, type Receipt } from './orders'
 
 const key = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY?.trim()
 const configured = key?.startsWith('pk_test_')
@@ -125,6 +125,7 @@ const messages = {
   ready: 'Your tickets are ready',
   expired: 'This hold has expired',
   refunded: 'Payment refunded',
+  cancelled: 'Booking cancelled',
   failed: 'Booking not completed',
 }
 
@@ -155,6 +156,60 @@ function readDetails(orderId: string): Details | null {
   }
 }
 
+type CancellationProps = { base: string; order: Receipt; token: string }
+
+function CancelBooking({ base, order, token }: Readonly<CancellationProps>) {
+  const client = useQueryClient()
+  const [review, setReview] = useState(false)
+  const cancelled = order.status === 'CANCELLED'
+  const key = ['cancellation', order.id]
+  const preview = useQuery({
+    queryKey: key, enabled: review || cancelled, gcTime: 0, staleTime: 0,
+    queryFn: async () => {
+      const result = await cancellation(base, order.id, token)
+      if (result.cancelled && !cancelled) {
+        await client.invalidateQueries({ queryKey: ['receipt', order.id] })
+      }
+      return result
+    },
+    refetchInterval: state => state.state.data?.cancelled && !state.state.data.refunded
+      && state.state.data.refund > 0 ? 15000 : false,
+  })
+  const confirm = useMutation({
+    mutationFn: (amount: number) => cancellation(base, order.id, token, amount),
+    onSuccess: async result => {
+      await client.cancelQueries({ queryKey: ['receipt', order.id] })
+      client.setQueryData(key, result)
+      client.setQueryData(['receipt', order.id], { ...order, status: 'CANCELLED', tickets: [] })
+      void client.invalidateQueries({ queryKey: ['availability'] })
+    },
+  })
+  if (!review && !cancelled) return <button type="button" className="review-cancel"
+    onClick={() => setReview(true)}>Review cancellation</button>
+  const quote = preview.data
+  if (quote?.cancelled) {
+    const label = quote.refunded ? 'Refund processed' : 'Refund pending'
+    return <p role="status">{quote.refund === 0 ? 'No refund is due.' : label + ' ' + money(quote.refund, quote.currency)}</p>
+  }
+  return <section className="cancel-panel">
+    {preview.isPending && <p role="status">Checking refund...</p>}
+    {preview.error && <p role="alert">{preview.error.message}</p>}
+    {confirm.error && <p role="alert">{confirm.error.message}</p>}
+    {quote && !cancelled && !confirm.error && <>
+      <h2>Cancel the entire booking?</h2>
+      <p>All tickets will become invalid. This cannot be undone.</p>
+      {quote.policy && <p>Full refund at least {quote.policy.freeUntilHoursBefore} hours before the session,
+        then {quote.policy.partialRefundPercent}% until {quote.policy.partialUntilHoursBefore} hours before it starts.
+        No refund after that.</p>}
+      <strong>Refund under the cancellation policy {money(quote.refund, quote.currency)}</strong>
+      <button className="confirm-cancel" type="button" disabled={confirm.isPending || preview.isFetching || preview.isError}
+        onClick={() => confirm.mutate(quote.refund)}>Confirm cancellation</button>
+    </>}
+    {!cancelled && <button type="button" disabled={confirm.isPending}
+      onClick={() => { setReview(false); confirm.reset() }}>Keep booking</button>}
+  </section>
+}
+
 type TicketPageProps = { base: string; link: { id: string; token: string } | null }
 
 export function TicketPage({ base, link }: Readonly<TicketPageProps>) {
@@ -179,6 +234,8 @@ export function TicketPage({ base, link }: Readonly<TicketPageProps>) {
     {!details && <p>Open your ticket in the checkout tab or reopen the email link with browser storage enabled.</p>}
     {details && query.isPending && <p role="status">Checking your order…</p>}
     {details && query.data && <TicketList details={details} data={query.data} />}
+    {details && query.data && (query.data.status === 'CANCELLED' || ticketState(query.data, Date.now()) === 'ready') &&
+      <CancelBooking key={orderId} base={base} order={query.data} token={details.token} />}
     {query.isError && <p role="alert">{query.error.message}</p>}
     {details && <button type="button" className="action" onClick={() => query.refetch()}>Refresh order</button>}
     <Link to={details && 'slug' in details ? '/' + details.slug : '/'}>Back to activities</Link>

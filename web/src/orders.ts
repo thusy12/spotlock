@@ -59,9 +59,32 @@ export async function receipt(base: string, id: string, token: string, signal: A
   return data
 }
 
+export type Cancellation = {
+  refund: number; currency: string; cancelled: boolean; refunded: boolean
+  policy: { freeUntilHoursBefore: number; partialRefundPercent: number; partialUntilHoursBefore: number } | null
+}
+
+export async function cancellation(base: string, id: string, token: string, expectedRefund?: number): Promise<Cancellation> {
+  const preview = expectedRefund === undefined
+  const response = await fetch(new URL('/public/orders/' + encodeURIComponent(id) + '/cancel', base), {
+    method: preview ? 'GET' : 'POST', cache: 'no-store', signal: AbortSignal.timeout(12000),
+    headers: {
+      'X-Order-Token': token,
+      ...(!preview && { 'Content-Type': 'application/json', 'Idempotency-Key': 'cancel-' + id }),
+    },
+    body: preview ? undefined : JSON.stringify({ expectedRefund }),
+  })
+  if (response.status === 404) throw new Error('Order access is invalid or expired.')
+  if (response.status === 409) throw new Error(preview ? 'This booking cannot be cancelled online.'
+    : 'The refund or booking changed. Review your booking again.')
+  if (!response.ok) throw new Error('Could not verify cancellation. Refresh the order before retrying.')
+  return response.json()
+}
+
 export function ticketState(data: Receipt, now: number) {
   if (data.status === 'CONFIRMED') return data.tickets.length ? 'ready' : 'issuing'
   if (data.status === 'PENDING_PAYMENT') return Date.parse(data.holdExpiresAt) > now ? 'waiting' : 'expired'
+  if (data.status === 'CANCELLED') return 'cancelled'
   if (data.status === 'REFUNDED') return 'refunded'
   if (data.status === 'EXPIRED') return 'expired'
   return 'failed'

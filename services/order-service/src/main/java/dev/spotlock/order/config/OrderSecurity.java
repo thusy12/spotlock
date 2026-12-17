@@ -19,8 +19,8 @@ class OrderSecurity {
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(routes -> routes
-                        .requestMatchers(HttpMethod.POST, "/public/orders", "/webhooks/stripe").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/public/orders/{id}").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/public/orders", "/public/orders/{id}/cancel", "/webhooks/stripe").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/public/orders/{id}", "/public/orders/{id}/cancel").permitAll()
                         .requestMatchers("/internal/confirmations/{tenant}/{order}").permitAll()
                         .requestMatchers("/orders", "/orders/{id}/resend").authenticated()
                         .anyRequest().denyAll())

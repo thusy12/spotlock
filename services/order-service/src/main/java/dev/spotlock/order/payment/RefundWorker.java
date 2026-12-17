@@ -62,8 +62,8 @@ public class RefundWorker {
                     WHERE tenant_id = ? AND order_id = ?
                     """, result.id(), result.succeeded(), key.tenant(), key.order());
             if (result.succeeded() && jdbc.update("""
-                    UPDATE checkout_order SET status = 'REFUNDED'
-                    WHERE tenant_id = ? AND id = ? AND status IN ('FAILED', 'EXPIRED')
+                    UPDATE checkout_order SET status = CASE WHEN status = 'CANCELLED' THEN status ELSE 'REFUNDED' END
+                    WHERE tenant_id = ? AND id = ? AND status IN ('FAILED', 'EXPIRED', 'CANCELLED')
                     """, key.tenant(), key.order()) != 1) {
                 throw new IllegalStateException("Unexpected order state during refund");
             }

@@ -44,6 +44,25 @@ public class HoldLifecycle {
         return transition(eventId, tenant, order, false);
     }
 
+    // Only a converted hold can release sold spots. Replayed events update zero rows.
+    @Transactional
+    public boolean cancelSale(UUID tenant, OrderConfirmed order) {
+        scope(tenant);
+        if (jdbc.update("""
+                UPDATE booking_hold SET status = 'RELEASED'
+                WHERE tenant_id = ? AND id = ? AND slot_id = ? AND quantity = ? AND status = 'CONVERTED'
+                """, tenant, order.holdId(), order.slotId(), order.quantity()) == 0) {
+            return false;
+        }
+        if (jdbc.update("""
+                UPDATE slot SET sold = sold - ?, version = version + 1
+                WHERE tenant_id = ? AND id = ? AND sold >= ?
+                """, order.quantity(), tenant, order.slotId(), order.quantity()) != 1) {
+            throw new IllegalStateException("Slot capacity disagrees with the converted hold");
+        }
+        return true;
+    }
+
     private boolean transition(UUID eventId, UUID tenant, OrderConfirmed order, boolean sale) {
         scope(tenant);
         if (jdbc.update("""

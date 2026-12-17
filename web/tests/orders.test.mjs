@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { emailTicket, checkout, receipt, selections, ticketState } from '../src/orders.ts'
+import { cancellation, emailTicket, checkout, receipt, selections, ticketState } from '../src/orders.ts'
 
 test('accept an email fragment only for the linked receipt', () => {
   const id = '11111111-2222-3333-4444-555555555555'
@@ -30,6 +30,26 @@ test('a rejected email link cannot overwrite a saved ticket', async t => {
 })
 
 const base = 'http://localhost:8080'
+
+test('preview is read-only and a zero refund still requires an explicit POST', async t => {
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json({ refund: 0, currency: 'LKR' }))
+  await cancellation(base, 'order', 'signed')
+  await cancellation(base, 'order', 'signed', 0)
+  const [preview, confirm] = request.mock.calls.map(call => call.arguments)
+  assert.equal(preview[0].href, base + '/public/orders/order/cancel')
+  assert.equal(preview[1].method, 'GET')
+  assert.equal(preview[1].body, undefined)
+  assert.equal(confirm[1].method, 'POST')
+  assert.equal(confirm[1].headers['X-Order-Token'], 'signed')
+  assert.equal(confirm[1].headers['Idempotency-Key'], 'cancel-order')
+  assert.deepEqual(JSON.parse(confirm[1].body), { expectedRefund: 0 })
+  assert.equal(ticketState({ status: 'CANCELLED', tickets: [{}] }, Date.now()), 'cancelled')
+})
+
+test('a changed refund requires another review', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 409 }))
+  await assert.rejects(cancellation(base, 'order', 'signed', 4500), /Review/)
+})
 const guest = { name: 'Ada', email: 'ada@example.com', phone: null }
 test('combine ticket tiers while preserving the held quantity', () => {
   assert.deepEqual(selections(['Adult', 'Child', 'Adult']), [

@@ -48,7 +48,7 @@ public class PaymentConfirmation {
         }
         String status = jdbc.queryForObject("SELECT status FROM checkout_order WHERE tenant_id = ? AND id = ?",
                 String.class, tenant, order);
-        if ("CONFIRMED".equals(status) || "REFUNDED".equals(status)) {
+        if ("CONFIRMED".equals(status) || "CANCELLED".equals(status) || "REFUNDED".equals(status)) {
             return;
         }
         if (failed) {
@@ -88,6 +88,13 @@ public class PaymentConfirmation {
     private void fail(UUID tenant, UUID order, String status) {
         jdbc.update("UPDATE checkout_order SET status = ? WHERE tenant_id = ? AND id = ?", status, tenant, order);
         events.failed(tenant, order);
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void refundCancellation(UUID tenant, UUID order, String intent, java.math.BigDecimal amount, String currency) {
+        if (amount.signum() > 0) {
+            queueRefund(tenant, order, intent, StripePaymentGateway.minorUnits(amount, currency), currency);
+        }
     }
 
     private void queueRefund(UUID tenant, UUID order, String intent, long amount, String currency) {

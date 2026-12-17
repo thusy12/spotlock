@@ -53,6 +53,18 @@ listener signing secret on the order service before starting it. Use a
 [Stripe test card](https://docs.stripe.com/testing) on a paid class.
 Verify that tickets appear only after server confirmation and issuance.
 
+## Cancel a guest booking
+
+Use a new local Studio Tour booking for this test. Open its ticket link from Mailpit
+in a fresh browser profile, or stay on the receipt after checkout. Choose **Review
+cancellation** to see the policy and amount. **Keep booking** returns to the ticket.
+**Confirm cancellation** cancels the whole order. Refresh to verify the QR has gone
+and check that availability returns after the booking service processes the event.
+
+Signed links expire after 24 hours. For a paid sandbox order, a pending refund can
+take time. Check the ticket page again for the processed amount. A refund that changes
+while the confirmation is open requires another review.
+
 ## Manage bookings and embed the booking button
 
 Sign into the console and select Bookings. Choose a week, filter by status or
