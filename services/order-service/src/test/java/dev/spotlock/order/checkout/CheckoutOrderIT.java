@@ -46,6 +46,7 @@ class CheckoutOrderIT {
 
     @Autowired private CheckoutController checkout;
     @Autowired private OrderStore orders;
+    @Autowired private CancellationController cancellations;
     @Autowired private dev.spotlock.order.ticket.TicketSigner signer;
 
     @Test
@@ -88,6 +89,55 @@ class CheckoutOrderIT {
     @MockitoBean private PaymentGateway payments;
     @MockitoBean private KafkaTemplate<String, String> kafka;
     @Autowired private OrderPublisher publisher;
+
+    @Test
+    void signedLinkCancelsOnceAndRejectsInvalidAccessOrChangedQuote() throws Exception {
+        var tenant = UUID.randomUUID();
+        var hold = UUID.randomUUID();
+        var slot = UUID.randomUUID();
+        var start = Instant.now().plusSeconds(3600);
+        var tier = new BookingHoldClient.PriceTier("Guest", new BookingHoldClient.Price(BigDecimal.ZERO, "LKR"));
+        when(booking.find(hold)).thenReturn(new BookingHoldClient.Hold(tenant, slot, 1, 1,
+                Instant.now().plusSeconds(120), List.of(tier), start, start.plusSeconds(1800)));
+        var order = checkout.create(new CheckoutController.Request(hold,
+                new CheckoutController.Customer("Guest", "guest@example.com", null),
+                List.of(new CheckoutController.TierRequest("Guest", 1)))).getBody().id();
+        var serviceKey = UUID.randomUUID().toString();
+        var token = new ConfirmationController(orders, signer, serviceKey)
+                .delivery(tenant, order, serviceKey).getBody().token();
+        var confirmation = new CancellationController.Confirmation(BigDecimal.ZERO);
+        assertThatThrownBy(() -> cancellations.preview(order, token)).hasMessageContaining("409");
+        jdbc.update("""
+                INSERT INTO ticket (id, tenant_id, order_id, slot_id, position, qr_payload)
+                VALUES (?, ?, ?, ?, 1, ?)
+                """, UUID.randomUUID(), tenant, order, slot, order.toString());
+        for (String invalid : List.of(token + "x", signer.guestToken(tenant, order, Instant.EPOCH),
+                signer.guestToken(tenant, UUID.randomUUID(), start), signer.guestToken(UUID.randomUUID(), order, start))) {
+            assertThatThrownBy(() -> cancellations.cancel(order, invalid, "a", confirmation)).hasMessageContaining("404");
+        }
+        assertThatThrownBy(() -> cancellations.cancel(order, token, "b",
+                new CancellationController.Confirmation(BigDecimal.ONE))).hasMessageContaining("409");
+        assertThatThrownBy(() -> cancellations.cancel(order, token, "", confirmation)).hasMessageContaining("400");
+        jdbc.update("UPDATE checkout_order SET cancellation_policy = 'invalid' WHERE id = ?", order);
+        assertThatThrownBy(() -> cancellations.preview(order, token)).hasMessageContaining("409");
+        jdbc.update("UPDATE checkout_order SET cancellation_policy = NULL WHERE id = ?", order);
+        assertThat(cancellations.preview(order, token).getBody().refund()).isZero();
+        assertThat(checkout.receipt(order, token).getBody().tickets()).hasSize(1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> cancellations.cancel(order, token, "same", confirmation).getBody());
+            var second = executor.submit(() -> cancellations.cancel(order, token, "same", confirmation).getBody());
+            assertThat(first.get().cancelled()).isTrue();
+            assertThat(second.get()).isEqualTo(first.get());
+        }
+        assertThat(checkout.receipt(order, token).getBody().status()).isEqualTo("CANCELLED");
+        assertThat(jdbc.queryForObject("SELECT status FROM ticket WHERE order_id = ?", String.class, order))
+                .isEqualTo("CANCELLED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM refund_request WHERE order_id = ?", Integer.class, order))
+                .isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM order_outbox WHERE message_key = ?", Integer.class,
+                order.toString())).isEqualTo(2);
+        verifyNoInteractions(payments);
+    }
 
     @Test
     void storesAuthoritativePricesAndCreatesOnlyOneOrderForTheHold() {

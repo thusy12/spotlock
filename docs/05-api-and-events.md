@@ -132,7 +132,8 @@ While the hold is active, repeating the same checkout resumes the saved order an
 |---|---|---|---|---|
 | POST | `/public/orders` | holder | Create order from hold `{ holdId, customer, tiers[] }` → payment client secret | BKG-1, PAY-1 |
 | GET | `/public/orders/{id}` | guest with `X-Order-Token` returned by POST (24 hours) | Order status, total and issued QR tickets | TKT-2 |
-| POST | `/public/orders/{id}/cancel?token=` | customer | Cancel within policy | WL-1, PAY-5 |
+| GET | `/public/orders/{id}/cancel` | guest with `X-Order-Token` | Preview the refund or read a previous cancellation | WL-1, PAY-5 |
+| POST | `/public/orders/{id}/cancel` | guest with `X-Order-Token` | Confirm with `Idempotency-Key` and `{ "expectedRefund": 4500.00 }` | WL-1, PAY-5 |
 | POST | `/webhooks/stripe` | Stripe (signature verified) | Payment events | PAY-1, PAY-6 |
 | GET | `/orders` | STAFF+ | List one week by local `from` date, IANA `zone` and optional `status` | RPT-3 |
 | POST | `/orders/{id}/resend` | STAFF+ | Queue a confirmation to the original recipient after a previous delivery | NOT-1 |
@@ -141,6 +142,28 @@ While the hold is active, repeating the same checkout resumes the saved order an
 | POST | `/check-ins` | STAFF | Validate a scanned QR `{ payload, door, deviceId }` → result | TKT-3 |
 | GET | `/check-ins/manifest?slotId` | STAFF | Ticket list for offline scanning | TKT-4 |
 | GET | `/tickets/{id}.ics` | holder | Calendar file | API-3 |
+
+### Customer cancellation
+
+The ticket link carries the signed guest token in its fragment. The browser removes the fragment
+and sends the token in the request header. Opening the link never cancels an order. The same
+24-hour expiry applies to receipt and cancellation access. Invalid links return 404.
+
+The preview returns `refund` in major units, `currency`, `cancelled`, `refunded` and the policy for
+an eligible booking. Cancellation applies to every ticket in the order. Before the session starts,
+all tickets must be issued and valid. The order service recalculates at confirmation under an
+order lock. A changed amount or ineligible booking returns 409. The guest must review again.
+
+The offering's cancellation policy is snapshotted as JSON text during checkout. Blank or absent
+policies use the [example policy](04-domain-model.md#cancellation-policy-model). Unreadable
+policies and orders missing the session start cannot be cancelled online. Compare elapsed time
+using the stored start instant. At exactly 48 hours the default refund is 100%, at exactly
+24 hours it is 50%, and later it is zero. Round once on the paid order total using HALF_UP.
+
+On success the order stays `CANCELLED` and its tickets are invalid. The order ID enforces a
+single cancellation even if a retry uses another key. A positive amount queues one refund.
+Poll the preview until `refunded` is true for that amount. Zero never calls Stripe.
+Booking consumes `order.cancelled` and releases the converted hold's sold spots once.
 
 ## notification-service
 
@@ -229,7 +252,7 @@ Replaying a payment must leave one confirmation, one capacity change and one tic
 | `hold.created` | holdId, slotId, quantity, seatIds[], expiresAt |
 | `hold.expired` | holdId, slotId, quantity, expiresAt |
 | `order.confirmed`, `order.failed`, `hold.converted`, `hold.released` (v1) | orderId, holdId, slotId, quantity |
-| `order.cancelled` | orderId, slotId, quantity, seatIds[], refund{amount,currency}, cancelledBy |
+| `order.cancelled` (v1) | orderId, holdId, slotId, quantity |
 | `waitlist.offer-created` | offerId, entryId, slotId, quantity, email, expiresAt |
 | `ticket.checked-in` | ticketId, slotId, scannedAt, door, result |
 | `seat.state-changed` | slotId, seatId, state |

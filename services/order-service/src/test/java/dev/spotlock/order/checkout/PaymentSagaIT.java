@@ -39,7 +39,7 @@ import static org.mockito.Mockito.when;
 class PaymentSagaIT {
     @Container static final PostgreSQLContainer ORDERS = new PostgreSQLContainer("postgres:17");
     @Container static final PostgreSQLContainer BOOKING = new PostgreSQLContainer("postgres:17");
-    @Container static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.1.2");
+    @Container static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.1.2").withStartupAttempts(2);
 
     @DynamicPropertySource
     static void infrastructure(DynamicPropertyRegistry properties) {
@@ -50,6 +50,7 @@ class PaymentSagaIT {
     }
 
     @Autowired CheckoutController checkout;
+    @Autowired CancellationController cancellations;
     @Autowired PaymentConfirmation payments;
     @Autowired TicketSigner signer;
     @Autowired JdbcTemplate orders;
@@ -95,7 +96,11 @@ class PaymentSagaIT {
             // Only the authenticated hold lookup and Stripe transport are stubbed.
             when(lookup.find(hold)).thenReturn(new BookingHoldClient.Hold(tenant, slot, 2, 4,
                     Instant.now().plusSeconds(300), List.of(new BookingHoldClient.PriceTier("Adult",
-                    new BookingHoldClient.Price(new BigDecimal("12.50"), "LKR")))));
+                    new BookingHoldClient.Price(new BigDecimal("12.50"), "LKR"))),
+                    Instant.now().plus(Duration.ofHours(36)), Instant.now().plus(Duration.ofHours(37)),
+                    """
+                    {"freeUntilHoursBefore":72,"partialRefundPercent":25,"partialUntilHoursBefore":24,"noRefundAfter":true}
+                    """));
             when(stripe.createIntent(any(), any(), eq("LKR")))
                     .thenReturn(new PaymentGateway.Intent("pi_saga", "secret"));
             var request = new CheckoutController.Request(hold,
@@ -127,6 +132,7 @@ class PaymentSagaIT {
                     .containsExactly(1, 2);
             assertThat(orders.queryForObject("SELECT count(*) FROM order_outbox WHERE message_key = ?",
                     Integer.class, order.toString())).isOne();
+            cancelAndVerifyRefund(booking, slot, order, token);
         } finally {
             process.destroy();
             if (!process.waitFor(10, TimeUnit.SECONDS)) {
@@ -134,6 +140,26 @@ class PaymentSagaIT {
             }
             reader.join();
         }
+    }
+
+    private void cancelAndVerifyRefund(JdbcTemplate booking, UUID slot, UUID order, String token) {
+        var preview = cancellations.preview(order, token).getBody();
+        assertThat(preview.refund()).isEqualByComparingTo("6.25");
+        assertThat(preview.currency()).isEqualTo("LKR");
+        var confirmation = new CancellationController.Confirmation(preview.refund());
+        when(stripe.refund(order, "pi_saga", 625L, "LKR", null))
+                .thenReturn(new PaymentGateway.Refund("re_saga", true));
+        assertThat(cancellations.cancel(order, token, "first", confirmation).getBody().cancelled()).isTrue();
+        assertThat(cancellations.cancel(order, token, "retry", confirmation).getBody().refund())
+                .isEqualByComparingTo("6.25");
+        assertThat(checkout.receipt(order, token).getBody().tickets()).isEmpty();
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
+            assertThat(booking.queryForObject("SELECT sold FROM slot WHERE id = ?", Integer.class, slot)).isZero();
+            assertThat(cancellations.preview(order, token).getBody().refunded()).isTrue();
+        });
+        org.mockito.Mockito.verify(stripe).refund(order, "pi_saga", 625L, "LKR", null);
+        assertThat(orders.queryForObject("SELECT count(*) FROM order_outbox WHERE message_key = ?",
+                Integer.class, order.toString())).isEqualTo(2);
     }
 
     private static void seedHold(JdbcTemplate db, UUID tenant, UUID slot, UUID hold) {
@@ -155,7 +181,7 @@ class PaymentSagaIT {
                 """, tenant, offering, venue);
         db.update("""
                 INSERT INTO slot (tenant_id, id, offering_id, starts_at, ends_at, capacity, held, status)
-                VALUES (?, ?, ?, now() + interval '1 day', now() + interval '25 hours', 4, 2, 'OPEN')
+                VALUES (?, ?, ?, now() + interval '36 hours', now() + interval '37 hours', 4, 2, 'OPEN')
                 """, tenant, slot, offering);
         db.update("""
                 INSERT INTO booking_hold (tenant_id, id, slot_id, quantity, idempotency_key, expires_at)

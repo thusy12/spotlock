@@ -174,6 +174,21 @@ class HoldLifecycleIT {
                 """, Integer.class, tenant)).isOne();
     }
 
+    @Test
+    void replayedCancellationOnlyReleasesTheMatchingSaleOnce() throws Exception {
+        assertThat(lifecycle.cancelSale(tenant, order)).isFalse();
+        assertThat(lifecycle.convert(UUID.randomUUID(), tenant, order)).isTrue();
+        assertThat(lifecycle.cancelSale(UUID.randomUUID(), order)).isFalse();
+        assertThat(lifecycle.cancelSale(tenant, new OrderConfirmed(order.orderId(), key.holdId(), slot, 1))).isFalse();
+        assertCapacity("CONVERTED", 0, 2);
+        var event = new EventEnvelope<>(UUID.randomUUID(), "order.cancelled", 1, Instant.now(),
+                tenant, order.orderId().toString(), order);
+        var message = json.writeValueAsString(event);
+        race(() -> listener.receive(message));
+        assertThat(lifecycle.cancelSale(tenant, order)).isFalse();
+        assertCapacity("RELEASED", 0, 0);
+    }
+
     private void makeDue() {
         jdbc.update("UPDATE booking_hold SET expires_at = clock_timestamp() WHERE tenant_id = ? AND id = ?",
                 tenant, key.holdId());

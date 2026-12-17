@@ -27,7 +27,8 @@ public class OrderListener {
         var event = json.readTree(message);
         var type = event.path("type").asString("");
         boolean failed = "order.failed".equals(type);
-        if ((!failed && !OrderConfirmed.TYPE.equals(type))
+        boolean cancelled = "order.cancelled".equals(type);
+        if ((!failed && !cancelled && !OrderConfirmed.TYPE.equals(type))
                 || event.path("version").asInt(0) != OrderConfirmed.VERSION) {
             return;
         }
@@ -37,7 +38,9 @@ public class OrderListener {
             throw new IllegalArgumentException("Invalid order confirmation");
         }
         var eventId = UUID.fromString(event.path("eventId").asString(""));
-        if (failed) {
+        if (cancelled) {
+            holds.cancelSale(tenant, order);
+        } else if (failed) {
             holds.release(eventId, tenant, order);
         } else {
             holds.convert(eventId, tenant, order);

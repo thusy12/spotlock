@@ -46,7 +46,7 @@ class HoldOutboxIT {
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17");
 
     @Container
-    static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.1.2");
+    static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.1.2").withStartupAttempts(2);
 
     @DynamicPropertySource
     static void infrastructure(DynamicPropertyRegistry properties) {

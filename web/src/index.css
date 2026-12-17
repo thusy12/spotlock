@@ -84,3 +84,8 @@ button:disabled { cursor:not-allowed; opacity:.65; }
 .ticket { display:grid; justify-items:center; border:1px dashed #93bcb1; padding:16px 8px; border-radius:14px; }
 .ticket svg { max-width:100%; height:auto; }
 .console-link { font-size:14px; font-weight:600; border:1px solid #d7dfdc; background:white; padding:10px 14px; border-radius:10px; }
+
+.review-cancel { color:#9a3412; text-decoration:underline; justify-self:start; }
+.cancel-panel { display:grid; gap:12px; padding:18px; border-radius:14px; border:1px solid #fed7aa; background:#fff7ed; }
+.cancel-panel button { padding:10px 16px; font-weight:600; border-radius:10px; }
+.cancel-panel button.confirm-cancel { color:white; background:#9a3412; }

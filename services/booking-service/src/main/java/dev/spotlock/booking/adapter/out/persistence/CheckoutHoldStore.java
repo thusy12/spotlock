@@ -36,7 +36,7 @@ public class CheckoutHoldStore {
         jdbc.execute("SET LOCAL ROLE spotlock_booking_runtime");
         jdbc.queryForObject("SELECT set_config('spotlock.tenant_id', ?, true)", String.class, tenantId.toString());
         return jdbc.query("""
-                SELECT h.slot_id, h.quantity, o.max_per_order, h.expires_at, o.price_tiers, s.starts_at, s.ends_at
+                SELECT h.slot_id, h.quantity, o.max_per_order, h.expires_at, o.price_tiers, s.starts_at, s.ends_at, o.cancellation_policy
                 FROM booking_hold h
                 JOIN slot s ON s.tenant_id = h.tenant_id AND s.id = h.slot_id
                 JOIN offering o ON o.tenant_id = s.tenant_id AND o.id = s.offering_id
@@ -45,10 +45,10 @@ public class CheckoutHoldStore {
                         row.getInt("quantity"), row.getInt("max_per_order"), row.getObject("expires_at", OffsetDateTime.class).toInstant(),
                         json.readValue(row.getString("price_tiers"), PRICE_TIERS),
                         row.getObject("starts_at", OffsetDateTime.class).toInstant(),
-                        row.getObject("ends_at", OffsetDateTime.class).toInstant()), tenantId, holdId)
+                        row.getObject("ends_at", OffsetDateTime.class).toInstant(), row.getString("cancellation_policy")), tenantId, holdId)
                 .stream().findFirst();
     }
 
     public record CheckoutHold(UUID tenantId, UUID slotId, int quantity, int maxPerOrder, Instant expiresAt,
-                               List<OfferingStore.PriceTier> priceTiers, Instant startsAt, Instant endsAt) {}
+                               List<OfferingStore.PriceTier> priceTiers, Instant startsAt, Instant endsAt, String cancellationPolicy) {}
 }
