@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { Card, CardContent } from './components/ui/card'
 import { availabilityUrl, capacityLabel, getJson, groupDays, offeringsUrl, validSlug } from './availability'
 import type { Availability, Offering } from './availability'
+import { HoldSummary, ReserveControls, useReservation, type Picker } from './reservation'
 import './index.css'
 
 const base = import.meta.env.VITE_GATEWAY_URL || 'http://127.0.0.1:8080'
@@ -36,7 +37,7 @@ function Problem({ error, retry }: { error: Error; retry: () => void }) {
   </div>
 }
 
-function Agenda({ data }: { data: Availability }) {
+function Agenda({ data, picker }: Readonly<{ data: Availability; picker: Picker }>) {
   const groups = groupDays(data)
   const [choice, setChoice] = useState('')
   const active = groups.has(choice) ? choice : [...groups.keys()][0]
@@ -47,7 +48,8 @@ function Agenda({ data }: { data: Availability }) {
       {[...groups.entries()].map(([key, slots]) => {
         const start = new Date(slots[0].startsAt)
         const label = (format: Intl.DateTimeFormatOptions) => start.toLocaleDateString('en-GB', { ...format, timeZone: data.timeZone })
-        return <button type="button" key={key} aria-label={key} aria-pressed={active === key} onClick={() => setChoice(key)}>
+        return <button type="button" key={key} aria-label={key} aria-pressed={active === key} disabled={picker.pending}
+          onClick={() => { setChoice(key); picker.select(null) }}>
           {label({ weekday: 'short' })}<strong>{label({ day: 'numeric' })}</strong>{label({ month: 'short' })}
         </button>
       })}
@@ -55,17 +57,22 @@ function Agenda({ data }: { data: Availability }) {
     <div aria-live="polite">
       <div className="day"><strong>{active}</strong><span>{data.timeZone.replaceAll('_', ' ')}</span></div>
       <ul>{groups.get(active)!.map(slot => <li key={slot.slotId}>
-        <div><time dateTime={slot.startsAt}>{clock.format(new Date(slot.startsAt))}</time>
-          <span className="end"> – {clock.format(new Date(slot.endsAt))}</span></div>
-        <span className={'badge ' + (slot.remainingCapacity === 0 ? 'full' : slot.remainingCapacity <= 3 ? 'few' : '')}>
-          {capacityLabel(slot.remainingCapacity)}
-        </span>
+        <button type="button" className="slot-choice" disabled={picker.pending || slot.remainingCapacity === 0}
+          aria-pressed={picker.selection?.slot.slotId === slot.slotId}
+          onClick={() => picker.select({ slot, date: active, time: clock.format(new Date(slot.startsAt)), timeZone: data.timeZone })}>
+          <span><time dateTime={slot.startsAt}>{clock.format(new Date(slot.startsAt))}</time>
+            <span className="end"> – {clock.format(new Date(slot.endsAt))}</span></span>
+          <span className={'badge ' + (slot.remainingCapacity === 0 ? 'full' : slot.remainingCapacity <= 3 ? 'few' : '')}>
+            {capacityLabel(slot.remainingCapacity)}
+          </span>
+        </button>
       </li>)}</ul>
     </div>
   </>
 }
 
 function Schedule({ slug, activity }: { slug: string; activity: Offering }) {
+  const picker = useReservation(base, slug, activity.id)
   const query = useQuery({
     queryKey: ['availability', slug, activity.id],
     queryFn: ({ signal }) => getJson<Availability>(availabilityUrl(base, slug, activity.id, new Date()), signal),
@@ -79,8 +86,15 @@ function Schedule({ slug, activity }: { slug: string; activity: Offering }) {
       </button>
     </div>
     <p className="subtitle">{activity.description}</p>
-    {query.isPending ? <p role="status">Loading times…</p> :
-      query.isError ? <Problem error={query.error} retry={query.refetch} /> : <Agenda data={query.data} />}
+    {picker.reservation
+      ? <HoldSummary reservation={picker.reservation} expire={picker.expire} />
+      : <>
+        {query.isPending && <p role="status">Loading times…</p>}
+        {query.isError && <Problem error={query.error} retry={query.refetch} />}
+        {query.data && <Agenda data={query.data} picker={picker} />}
+        <ReserveControls picker={picker} capacity={query.data?.slots.find(
+          slot => slot.slotId === picker.selection?.slot.slotId)?.remainingCapacity ?? 0} />
+      </>}
   </CardContent></Card>
 }
 

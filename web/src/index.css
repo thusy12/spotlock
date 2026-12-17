@@ -39,7 +39,7 @@ small { display: block; margin-top: 3px; }
 .day, li { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
 .day { margin: 22px 0 12px; }
 .day span { font-size: 13px; }
-li { border-top: 1px solid #e2e7e2; padding-block: 17px; font-weight: 650; }
+li { padding-block: 4px; font-weight: 650; }
 .badge { background: #e3f5ed; color: #13634c; padding: 5px 12px; border-radius: 20px; font-size: 13px; }
 .few { background: #fef3c7; color: #854008; }
 .full { background: #eee; color: #565656; }
@@ -57,3 +57,20 @@ li { border-top: 1px solid #e2e7e2; padding-block: 17px; font-weight: 650; }
   .business { padding: 0 8px; }
   .end { display: block; font-size: 13px; }
 }
+.slot-choice { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; padding:14px; text-align:left; border:1px solid #deded7; }
+.slot-choice[aria-pressed=true] { border-color:#0f766e; box-shadow:inset 0 0 0 1px #0f766e; background:#e8f5ef; }
+.slot-choice:hover:enabled, .stepper button:hover:enabled { border-color:#0f766e; background:#f2faf7; }
+button:disabled { cursor:not-allowed; opacity:.65; }
+.reserve-panel, .hold-summary { margin-top:18px; padding:18px; background:#eff7f4; border:1px solid #b3d7cb; border-radius:14px; }
+.reserve-row, .hold-summary { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:16px; }
+.reserve-row { margin-top:14px; }
+.stepper { display:flex; align-items:center; background:white; border-radius:10px; font-weight:600; }
+.stepper output { min-width:32px; text-align:center; }
+.stepper button { width:44px; color:#134e4a; font-size:20px; }
+.action:hover:enabled { background:#134e4a; }
+.hold-title { color:#115e59; font-size:22px; font-weight:700; margin-bottom:8px; }
+.timer-box strong { display:block; font-size:36px; font-variant-numeric:tabular-nums; color:#134e4a; }
+.timer-box .urgent { color:#9a3412; }
+.hold-note { width:100%; border-top:1px solid #b3d7cb; padding-top:12px; font-size:14px; }
+.feedback { margin-top:12px; padding:14px; color:#854008; background:#fef3c7; border-radius:10px; }
+@media(max-width:520px) { .reserve-row .action { width:100%; } }
