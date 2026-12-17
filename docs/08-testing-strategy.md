@@ -51,6 +51,65 @@ on main before tagging `v0.2.0`.
 9. Refund calculation per policy at boundary hours.
 10. Unauthorized caller with invalid body gets 403, not 400.
 
+## Customer cancellation refunds (Phase 4 test plan)
+
+Start with these cases in `CancellationPolicyTest` in the order-service domain.
+They cover must-have test 9, [WL-1](02-requirements.md#16-cancellations-and-waitlist-wl),
+[PAY-5](02-requirements.md#14-checkout-orders-and-payments-bkg-pay)
+and the [example cancellation policy](04-domain-model.md#cancellation-policy-model).
+These are planned tests. A payment captured after a hold expires already has a separate
+compensation path in `StripeWebhookIT`.
+
+### Cutoff cases
+
+Use a confirmed order for two spots at LKR 4,500.00 each, with no fees or prior refunds.
+The session starts on **2027-01-10 at 10:00:00 Asia/Colombo** (04:30:00 UTC).
+Fix the cancellation clock at each time below. Read the rows in the order a customer
+would encounter them as the session approaches.
+
+**Proposed interpretation.** At the exact deadline the customer still receives the higher
+refund. Compare the cancellation instant with the session start minus 48 or 24 elapsed
+hours. Resolve venue-local times with the venue's zone first. Do not round the time
+remaining to whole hours or subtract calendar days.
+
+| Proposed JUnit test name | Cancellation in Asia/Colombo | Time remaining | Rate | Refund (LKR) |
+| --- | --- | --- | ---: | ---: |
+| `refundsFullAmountOneSecondBeforeFreeCutoff` | 2027-01-08 09:59:59 | 48:00:01 | 100% | 9000.00 |
+| `refundsFullAmountAtFreeCutoff` | 2027-01-08 10:00:00 | 48:00:00 | 100% | 9000.00 |
+| `refundsHalfOneSecondAfterFreeCutoff` | 2027-01-08 10:00:01 | 47:59:59 | 50% | 4500.00 |
+| `refundsHalfOneSecondBeforePartialCutoff` | 2027-01-09 09:59:59 | 24:00:01 | 50% | 4500.00 |
+| `refundsHalfAtPartialCutoff` | 2027-01-09 10:00:00 | 24:00:00 | 50% | 4500.00 |
+| `refundsNothingOneSecondAfterPartialCutoff` | 2027-01-09 10:00:01 | 23:59:59 | 0% | 0.00 |
+
+Assert the amount and currency together. Calculate from the amount actually paid on
+the order, even if the offering price changes. The percentage applies to the whole
+order. For fractional minor units, the proposed rule is to round once on the total.
+A zero refund alone does not determine whether cancellation is permitted.
+
+### Additional domain cases
+
+Keep the same fixture unless a row overrides it. The example thresholds and percentage
+belong to the offering policy.
+
+| Proposed JUnit test name | Input | Refund (LKR) |
+| --- | --- | ---: |
+| `usesConfiguredCutoffsAndPercentage` | Full until 72 h, 25% until 36 h, cancel exactly 36 h before start | 2250.00 |
+| `refundsNothingForFreeBooking` | Paid LKR 0.00, cancel 60 h before start | 0.00 |
+| `roundsOnlyAfterCombiningBothSpots` | Two spots at LKR 49.99 each, cancel 30 h before start, round the total once | 49.99 |
+| `roundsHalfCentUpForLkr` | One spot at LKR 99.99, cancel 30 h before start, proposed `HALF_UP` to two decimals | 50.00 |
+| `usesElapsedHoursAcrossSpringForward` | Europe/Berlin, cancel 2027-03-26 10:00 CET for 2027-03-28 10:00 CEST (47 h) | 4500.00 |
+| `usesElapsedHoursAcrossFallBack` | Europe/Berlin, cancel 2027-10-29 10:30 CEST for 2027-10-31 10:00 CET (48 h 30 min) | 9000.00 |
+
+### Checks at the service boundary
+
+- `rejectsInvalidCancellationLinkWithoutSideEffects` - An invalid signature or a token
+  for another order leaves the booking unchanged and creates no refund.
+- `replayingCancellationCannotRefundOrReleaseTwice` - For the 48 h case, submit the
+  same cancellation twice. Expect one refund of LKR 9,000.00 (900,000 minor units) and exactly two
+  spots released in total. Enforce domain invariant 6 even on retry.
+- `skipsProviderWhenRefundIsZero` - A zero calculation creates no Stripe refund request.
+  Keep Stripe out of the domain tests and use a stub for provider assertions.
+
 ## Load-test scenarios (k6)
 
 | Scenario | Shape | Pass criteria |
