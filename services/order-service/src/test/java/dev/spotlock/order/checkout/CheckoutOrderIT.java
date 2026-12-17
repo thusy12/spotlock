@@ -45,6 +45,32 @@ class CheckoutOrderIT {
     }
 
     @Autowired private CheckoutController checkout;
+    @Autowired private OrderStore orders;
+    @Autowired private dev.spotlock.order.ticket.TicketSigner signer;
+
+    @Test
+    void confirmationRequiresServiceKeyAndMatchingTenantAndStopsAfterDelivery() {
+        var tenant = UUID.randomUUID();
+        var hold = UUID.randomUUID();
+        var start = Instant.now().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        var tier = new BookingHoldClient.PriceTier("Guest", new BookingHoldClient.Price(BigDecimal.ZERO, "LKR"));
+        when(booking.find(hold)).thenReturn(new BookingHoldClient.Hold(tenant, UUID.randomUUID(), 1, 1,
+                Instant.now().plusSeconds(120), List.of(tier), start, start.plusSeconds(1800)));
+        var order = checkout.create(new CheckoutController.Request(hold,
+                new CheckoutController.Customer("Guest", "guest@example.com", null),
+                List.of(new CheckoutController.TierRequest("Guest", 1)))).getBody().id();
+        String key = UUID.randomUUID().toString();
+        var controller = new ConfirmationController(orders, signer, key);
+        assertThatThrownBy(() -> controller.delivery(tenant, order, "")).hasMessageContaining("403");
+        assertThatThrownBy(() -> controller.delivered(tenant, order, "invalid")).hasMessageContaining("403");
+        assertThat(controller.delivery(UUID.randomUUID(), order, key).getBody()).isNull();
+        var details = controller.delivery(tenant, order, key).getBody();
+        assertThat(details.startsAt()).isEqualTo(start);
+        assertThat(details.endsAt()).isEqualTo(start.plusSeconds(1800));
+        assertThat(signer.guestTenant(details.token(), order, Instant.now())).contains(tenant);
+        controller.delivered(tenant, order, key);
+        assertThat(controller.delivery(tenant, order, key).getBody()).isNull();
+    }
     @Autowired private JdbcTemplate jdbc;
     @MockitoBean private BookingHoldClient booking;
     @MockitoBean private PaymentGateway payments;

@@ -20,6 +20,7 @@
         <module>libs/events</module>
         <module>services/booking-service</module>
         <module>services/order-service</module>
+        <module>services/notification-service</module>
         <module>services/gateway</module>
     </modules>
 

@@ -48,13 +48,15 @@ class OrderStore {
         var expiresAt = hold.expiresAt().atOffset(ZoneOffset.UTC);
         int inserted = jdbc.update("""
                 INSERT INTO checkout_order (id, tenant_id, hold_id, slot_id, hold_expires_at, status,
-                        customer_name, customer_email, customer_phone, currency, subtotal, fees, total, tier_snapshot)
-                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb)
+                        customer_name, customer_email, customer_phone, currency, subtotal, fees, total, tier_snapshot, starts_at, ends_at)
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, ?
                 WHERE CAST(? AS timestamptz) > clock_timestamp()
                 ON CONFLICT (hold_id) DO NOTHING
                 """, order.id(), hold.tenantId(), order.holdId(), hold.slotId(), expiresAt, order.status().name(),
                 customer.name().trim(), customer.email().trim(), customer.phone(), order.currency(),
-                order.subtotal(), order.fees(), order.total(), json.writeValueAsString(order.tiers()), expiresAt);
+                order.subtotal(), order.fees(), order.total(), json.writeValueAsString(order.tiers()),
+                hold.startsAt() == null ? null : hold.startsAt().atOffset(ZoneOffset.UTC),
+                hold.endsAt() == null ? null : hold.endsAt().atOffset(ZoneOffset.UTC), expiresAt);
         if (inserted == 1) {
             // Count other orders only. A rejected insert rolls back before any outbox or Stripe work.
             long previous = jdbc.queryForObject("""
@@ -157,6 +159,29 @@ class OrderStore {
                     receipt.holdExpiresAt(), tickets);
         });
     }
+
+    @Transactional(readOnly = true)
+    public Optional<Schedule> delivery(UUID tenant, UUID order) {
+        scope(tenant);
+        return jdbc.query("""
+                SELECT customer_email, starts_at, ends_at FROM checkout_order
+                WHERE tenant_id = ? AND id = ? AND status = 'CONFIRMED'
+                  AND ends_at > clock_timestamp() AND confirmation_sent_at IS NULL
+                """, (row, index) -> new Schedule(row.getString(1),
+                row.getObject(2, OffsetDateTime.class).toInstant(),
+                row.getObject(3, OffsetDateTime.class).toInstant()), tenant, order).stream().findFirst();
+    }
+
+    @Transactional
+    public void markDelivered(UUID tenant, UUID order) {
+        scope(tenant);
+        jdbc.update("""
+                UPDATE checkout_order SET confirmation_sent_at = clock_timestamp()
+                WHERE tenant_id = ? AND id = ? AND status = 'CONFIRMED' AND confirmation_sent_at IS NULL
+                """, tenant, order);
+    }
+
+    record Schedule(String email, java.time.Instant startsAt, java.time.Instant endsAt) {}
 
     record Receipt(UUID id, String status, java.math.BigDecimal total, String currency,
                    java.time.Instant holdExpiresAt, List<IssuedTicket> tickets) {}

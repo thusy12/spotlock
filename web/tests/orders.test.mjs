@@ -1,6 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkout, receipt, selections, ticketState } from '../src/orders.ts'
+import { emailTicket, checkout, receipt, selections, ticketState } from '../src/orders.ts'
+
+test('accept an email fragment only for the linked receipt', () => {
+  const id = '11111111-2222-3333-4444-555555555555'
+  const token = 'guest1.tenant.' + id + '.123.signature'
+  const hash = '#ticket=' + token
+  assert.deepEqual(emailTicket('/tickets/' + id, hash), { id, token })
+  assert.equal(emailTicket('/tickets/' + id.replace('1', '2'), hash), null)
+  assert.equal(emailTicket('/tickets/' + id, ''), null)
+  assert.equal(emailTicket('/demo-studio', hash), null)
+})
 
 const base = 'http://localhost:8080'
 const guest = { name: 'Ada', email: 'ada@example.com', phone: null }

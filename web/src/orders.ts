@@ -1,3 +1,12 @@
+export function emailTicket(path: string, hash: string) {
+  const id = /^\/tickets\/([a-f0-9-]{36})$/.exec(path)?.[1]
+  const token = new URLSearchParams(hash.slice(1)).get('ticket')
+  if (!id || !token || token.length > 512) return null
+  const parts = token.split('.')
+  if (parts.length !== 5 || parts[0] !== 'guest1' || parts[2] !== id) return null
+  return { id, token }
+}
+
 export type Customer = { name: string; email: string; phone: string | null }
 export type Order = { id: string; status: string; currency: string; total: number; clientSecret?: string }
 export type Receipt = Omit<Order, 'clientSecret'> & {

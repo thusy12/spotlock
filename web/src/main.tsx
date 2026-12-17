@@ -7,6 +7,7 @@ import { availabilityUrl, capacityLabel, getJson, groupDays, offeringsUrl, valid
 import type { Availability, Offering } from './availability'
 import { HoldSummary, ReserveControls, useReservation, type Picker } from './reservation'
 import { Checkout, TicketPage } from './checkout'
+import { emailTicket } from './orders'
 import './index.css'
 
 const base = import.meta.env.VITE_GATEWAY_URL || 'http://127.0.0.1:8080'
@@ -141,8 +142,16 @@ function Studio() {
   </>
 }
 
-if (location.pathname.startsWith('/tickets/') && location.search) {
+if (location.pathname.startsWith('/tickets/') && (location.search || location.hash)) {
+  const link = emailTicket(location.pathname, location.hash)
   history.replaceState(history.state, '', location.pathname)
+  if (link) {
+    try {
+      sessionStorage.setItem('spotlock.email:' + link.id, link.token)
+    } catch {
+      // The ticket page explains how to reopen the link with storage enabled.
+    }
+  }
 }
 
 createRoot(document.getElementById('root')!).render(

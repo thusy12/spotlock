@@ -141,6 +141,45 @@ one signed QR payload per person. A failed payment releases the active hold. If 
 are issued. A refund worker retries unavailable requests and checks pending refunds by Stripe ID.
 Only a successful refund changes the order to REFUNDED. Test refunds require a sandbox key with refund access.
 
+## Test booking confirmation emails
+
+Start Mailpit and Kafka with the local infrastructure. Build the repository with
+`./mvnw clean verify` before starting the services. Generate a shared notification
+key once in PowerShell and start both order-service and notification-service
+from that environment. The order service also needs the settings described above.
+
+```powershell
+$key = New-Object byte[] 32
+[Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($key)
+$env:SPOTLOCK_NOTIFICATION_SECRET = [Convert]::ToBase64String($key)
+```
+
+After starting the order service, run the notification JAR in a shell that
+inherits the same key. To avoid Windows file locks, copy the built JAR first.
+
+```powershell
+$jar = 'notification-service-0.1.0-SNAPSHOT.jar'
+Copy-Item "services/notification-service/target/$jar" $env:TEMP
+java -jar "$env:TEMP\$jar"
+```
+
+Book a free Studio Tour using [the browser instructions](web/README.md).
+Open [Mailpit](http://localhost:8025), follow the private 24-hour ticket link in
+a new browser profile, and open booking.ics. Compare the time in your calendar
+with the slot in the booking timezone. The attachment uses UTC.
+
+The notification consumer reads `order.confirmed` from Kafka. Only the internal
+order API returns the address and ticket token. It requires the shared key and
+a matching tenant and order. Keep this API off the public gateway. The consumer
+skips older orders missing session times and records delivery after SMTP accepts
+the message. A crash between SMTP acceptance and acknowledgement can cause a
+duplicate email. Use Mailpit locally so no mail leaves your machine.
+
+For the hosted demo we selected [Resend](https://resend.com/pricing) for its
+free tier and [SMTP relay](https://resend.com/docs/send-with-smtp). Hosted
+delivery still needs a verified sender, credentials, TLS and public HTTPS URLs.
+This configuration only targets Mailpit.
+
 ## What the booking core supports
 
 - Owners with a business ID assigned in Keycloak can register the business and manage its venues, offerings, and schedules.
