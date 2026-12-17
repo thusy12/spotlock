@@ -1,4 +1,4 @@
-import { StrictMode, useState, type FormEvent } from 'react'
+import { lazy, Suspense, StrictMode, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Route, Routes, useNavigate, useParams } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
@@ -10,6 +10,7 @@ import { Checkout, TicketPage } from './checkout'
 import { emailTicket } from './orders'
 import './index.css'
 
+const OwnerConsole = lazy(() => import('./console'))
 const base = import.meta.env.VITE_GATEWAY_URL || 'http://127.0.0.1:8080'
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 15000 } } })
 
@@ -115,6 +116,7 @@ function Studio() {
       <Link to="/" className="brand"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 36 36">
         <rect width="36" height="36" rx="11" fill="#0f766e"/><path d="M10 14V9h16v5M26 22v5H10v-5" stroke="white" fill="none" strokeWidth="3"/>
         <circle cx="18" cy="18" r="4" fill="#fbbf24"/></svg>Spotlock</Link>
+      <Link className="console-link" to="/console">Owner console</Link>
       <Business key={slug} slug={slug} />
     </div></header>
     <main className="wrap">
@@ -149,6 +151,7 @@ if (location.pathname.startsWith('/tickets/') && (location.search || location.ha
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode><QueryClientProvider client={client}><BrowserRouter><Routes>
+    <Route path="/console" element={<Suspense fallback={<p>Loading console...</p>}><OwnerConsole base={base} /></Suspense>} />
     <Route path="/tickets/:orderId" element={<TicketPage base={base} link={emailLink} />} />
     <Route path="/:slug?/:id?" element={<Studio />} />
     <Route path="*" element={<Link to="/">Return to the calendar</Link>} />

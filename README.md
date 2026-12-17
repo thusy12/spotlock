@@ -49,6 +49,27 @@ starts with an empty Spotlock realm. To pick up changes to the Compose file, run
 `docker compose --env-file .env -f infra/docker-compose.yml --profile infra up -d --wait keycloak`.
 Keycloak skips startup import when the realm already exists.
 
+### Open the owner console
+
+After loading [Demo Studio](web/README.md), run the following once from the
+repository root with Keycloak and PostgreSQL running.
+
+```powershell
+.\infra\link-demo-owner.ps1
+```
+
+The script registers an administrator-managed tenant_id attribute in the local
+Spotlock realm and links demo-owner to the seeded business. It refuses to
+replace a different business assignment. Sign out and back in after setup so
+Keycloak issues a fresh token.
+
+With the web app, booking service and gateway running, open
+[Owner console](http://localhost:5173/console) and choose **Sign in with Keycloak**.
+Use demo-owner and the local demo password described above. Check Today and Week
+against the business calendar. Weeks start on Monday in the business timezone.
+Spots booked counts seats sold, not orders. Occupancy divides sold spots by
+capacity, excluding cancelled sessions. Holds are shown separately.
+
 ## Run the booking API through the gateway
 
 Start the supporting services above, then build the JARs from the repository root.

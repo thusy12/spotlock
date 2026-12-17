@@ -25,7 +25,7 @@ Specification only. Endpoints are grouped by owning service; the gateway exposes
 | CRUD | `/venues`, `/resources` | MANAGER+ | Manage venues and resources | OFF-1 |
 | CRUD | `/offerings` | MANAGER+ | Manage offerings, price tiers, policy | OFF-2..6 |
 | PUT | `/offerings/{id}/schedule` | MANAGER+ | Set recurrence + exceptions; regenerates future slots | OFF-4, OFF-5 |
-| GET | `/slots?offeringId&from&to` | STAFF+ | Slots with sold/held/capacity | RPT-2 |
+| GET | `/slots?offeringId&from&to` | STAFF+ | Sessions with sold, held and capacity. Optional local dates from (inclusive) and to (exclusive), up to 31 days. Defaults to this Monday through Sunday in the tenant timezone. | RPT-1, RPT-2 |
 | PATCH | `/slots/{id}` | MANAGER+ | Change capacity / close / cancel | OFF-5 |
 | GET | `/public/{tenantSlug}/offerings` | public | Published offerings | AVL-1 |
 | GET | `/public/{tenantSlug}/offerings/{id}/availability?from&to` | public | Slots with remaining capacity or seat states | AVL-1 |

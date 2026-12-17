@@ -196,6 +196,24 @@ class TenantVenueIsolationIT {
         assertThat(schedules.due(nextMidnight)).doesNotContain(key);
     }
 
+    private void verifySlotReport(LocalDate day, UUID offering, UUID slot) throws Exception {
+        String path = "/slots?from=" + day + "&to=" + day.plusDays(1) + "&offeringId=" + offering;
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).header("Authorization", "Bearer owner-a"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.timeZone").value("Asia/Colombo"))
+                .andExpect(jsonPath("$.slots.length()").value(1))
+                .andExpect(jsonPath("$.slots[0].id").value(slot.toString()))
+                .andExpect(jsonPath("$.slots[0].sold").value(2))
+                .andExpect(jsonPath("$.slots[0].held").value(1))
+                .andExpect(jsonPath("$.slots[0].capacity").value(4));
+        mvc.perform(get(path).header("Authorization", "Bearer owner-b").header("X-Tenant-Id", TENANT_A))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.slots").isEmpty());
+        mvc.perform(get("/slots").param("from", day.toString()).param("to", day.plusDays(32).toString())
+                        .header("Authorization", "Bearer owner-a"))
+                .andExpect(status().isBadRequest());
+    }
+
     private void verifyPublicAvailability(String offeringPath) throws Exception {
         var zone = ZoneId.of("Asia/Colombo");
         var tomorrow = LocalDate.now(zone).plusDays(1);
@@ -210,6 +228,7 @@ class TenantVenueIsolationIT {
                 RETURNING id
                 """, UUID.class, TENANT_A, offeringId, from, to);
 
+        verifySlotReport(tomorrow, offeringId, slotId);
         mvc.perform(get("/public/business-a/offerings"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(offeringId.toString()))

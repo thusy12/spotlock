@@ -1,0 +1,24 @@
+.console { width:min(1440px,94%); margin:24px auto 60px; }
+.console-summary { background:#134e4a; color:white; padding:clamp(20px,3vw,40px); border-radius:22px; margin:22px 0; }
+.console-summary h1 { font-size:clamp(28px,4vw,46px); }
+.console-summary .action { background:#fcd081; color:#163e39; margin-top:20px; }
+.console-summary dl { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; padding-top:20px; border-top:1px solid #ffffff40; margin-top:20px; }
+.console-summary dt { font-size:14px; color:#d4eee7; }
+.console-summary dd { font-size:28px; font-weight:650; }
+.console-tools { display:flex; gap:8px; margin-top:20px; flex-wrap:wrap; }
+.console-tools button { font-size:14px; font-weight:600; border:1px solid #d7dfdc; background:white; padding:10px 14px; border-radius:10px; }
+.console-tools button:last-child { margin-left:auto; }
+.console-tools [aria-pressed=true],.console-tools button:hover,.console-link:hover { background:#134e4a; color:white; }
+.week-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:10px; }
+.today-grid section { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr)); gap:14px; }
+.today-grid h2 { grid-column:1/-1; }
+.week-grid h2 { font-size:16px; margin-bottom:16px; }
+.session { background:white; border:1px solid #dbe2df; border-top:4px solid #138577; padding:14px; border-radius:12px; overflow-wrap:anywhere; }
+.session[data-type=TIMED_ENTRY] { border-top-color:#d97706; }
+.week-grid .session { margin-bottom:10px; padding:10px; }
+.session time,.session small { color:#476c67; font-size:13px; }
+.session h3 { font-size:17px; font-weight:650; margin-top:6px; }
+.session progress { display:block; width:100%; height:8px; accent-color:#0f766e; margin:12px 0 6px; }
+.session p { font-size:13px; }
+@media(max-width:1100px) { .week-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px; } }
+@media(max-width:620px) { .week-grid { grid-template-columns:1fr; } .console-summary dl { grid-template-columns:repeat(2,1fr); } }
