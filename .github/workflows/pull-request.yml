@@ -25,7 +25,21 @@ jobs:
       - name: Check Docker for integration tests
         run: docker info --format '{{.ServerVersion}}'
       - name: Build and run tests
-        run: ./mvnw --batch-mode --no-transfer-progress verify
+        run: |
+          for attempt in 1 2 3; do
+            ./mvnw --version && break
+            sleep 5
+          done
+          ./mvnw --batch-mode --no-transfer-progress verify
+      - name: Verify browser app
+        working-directory: web
+        run: |
+          npm ci
+          npm test
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: Book a class through the widget
+        run: bash infra/browser-ci.sh
 
   scan:
     name: Trivy repository scan

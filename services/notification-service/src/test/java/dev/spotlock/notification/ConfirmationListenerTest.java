@@ -34,6 +34,14 @@ class ConfirmationListenerTest {
     }
 
     @Test
+    void resendUsesStoredRecipient() {
+        when(orders.pending(tenant, order)).thenReturn(delivery);
+        listener.receive(event.replace("order.confirmed", "order.confirmation.resend"));
+        verify(sender).send(eq(delivery.email()), contains(order.toString()), contains("BEGIN:VCALENDAR"));
+        verify(orders).delivered(tenant, order);
+    }
+
+    @Test
     void leavesFailedSendPending() {
         when(orders.pending(tenant, order)).thenReturn(delivery);
         doThrow(new IllegalStateException("offline")).when(sender).send(any(), any(), any());

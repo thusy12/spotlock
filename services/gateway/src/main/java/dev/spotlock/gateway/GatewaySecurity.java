@@ -28,7 +28,7 @@ class GatewaySecurity {
                                 "/booking/v3/api-docs", "/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml",
                                 "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
                         .pathMatchers(HttpMethod.POST, "/public/*/holds", "/public/orders", "/webhooks/stripe").permitAll()
-                        .pathMatchers("/tenant", "/tenants", "/venues", "/venues/**", "/offerings",
+                        .pathMatchers("/orders", "/orders/*/resend", "/tenant", "/tenants", "/venues", "/venues/**", "/offerings",
                                 "/offerings/**", "/slots", "/slots/**").authenticated()
                         .anyExchange().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(Customizer.withDefaults()))

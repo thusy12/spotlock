@@ -28,6 +28,11 @@ public class OrderEvents {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
+    public void resend(UUID tenant, UUID order) {
+        append(tenant, order, "order.confirmation.resend");
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
     public void failed(UUID tenant, UUID order) {
         append(tenant, order, "order.failed");
     }

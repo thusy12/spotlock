@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from 'react-oidc-context'
 import { WebStorageStateStore } from 'oidc-client-ts'
 import type { ReportSlot, SlotReport } from './booking'
 import { loadSchedule, scheduleDays, shiftDate, totals } from './schedule'
+import { BookingsPanel } from './BookingsPanel'
 import './console.css'
 
 const callback = location.origin + '/console'
@@ -47,6 +48,7 @@ function Calendar({ report, week }: Readonly<{ report: SlotReport; week: boolean
 
 function Dashboard({ base }: Readonly<{ base: string }>) {
   const auth = useAuth()
+  const [manage, setManage] = useState(false)
   const [week, setWeek] = useState(false)
   const [from, setFrom] = useState('')
   const user = auth.user
@@ -64,18 +66,21 @@ function Dashboard({ base }: Readonly<{ base: string }>) {
   </section>
   return <>
     <div className="console-tools">
-      <button type="button" aria-pressed={!week} onClick={() => { setWeek(false); setFrom('') }}>Today</button>
-      <button type="button" aria-pressed={week} onClick={() => setWeek(true)}>Week</button>
+      <button type="button" aria-pressed={!week && !manage} onClick={() => { setManage(false); setWeek(false); setFrom('') }}>Today</button>
+      <button type="button" aria-pressed={week && !manage} onClick={() => { setManage(false); setWeek(true) }}>Week</button>
+      <button type="button" aria-pressed={manage} onClick={() => { setWeek(true); setManage(true) }}>Bookings</button>
       {week && report.data && <>
         <button type="button" onClick={() => setFrom(shiftDate(report.data.from, -7))}>Previous week</button>
         <button type="button" onClick={() => setFrom(shiftDate(report.data.from, 7))}>Next week</button>
       </>}
-      <button type="button" onClick={() => report.refetch()} disabled={report.isFetching}>Refresh</button>
+      {(!manage || report.error) && <button type="button" onClick={() => report.refetch()} disabled={report.isFetching}>Refresh</button>}
       <button type="button" onClick={() => auth.signoutRedirect()}>Sign out</button>
     </div>
     {report.isPending && <p role="status">Loading schedule?</p>}
     {report.error && <p role="alert">{report.error.message}</p>}
-    {report.data && !report.error && <Calendar report={report.data} week={week} />}
+    {manage && report.data && !report.error && user && <BookingsPanel report={report.data}
+      base={base} token={user.access_token} account={user.profile.sub} />}
+    {!manage && report.data && !report.error && <Calendar report={report.data} week={week} />}
   </>
 }
 

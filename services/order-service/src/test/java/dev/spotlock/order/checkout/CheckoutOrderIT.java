@@ -70,6 +70,18 @@ class CheckoutOrderIT {
         assertThat(signer.guestTenant(details.token(), order, Instant.now())).contains(tenant);
         controller.delivered(tenant, order, key);
         assertThat(controller.delivery(tenant, order, key).getBody()).isNull();
+        var end = start.plusSeconds(3600);
+        assertThat(orders.bookings(tenant, start, end, "CONFIRMED")).singleElement()
+                .satisfies(row -> {
+                    assertThat(row.quantity()).isOne();
+                    assertThat(row.resendable()).isTrue();
+                });
+        assertThat(orders.bookings(tenant, start, end, "FAILED")).isEmpty();
+        assertThat(orders.bookings(UUID.randomUUID(), start, end, "ALL")).isEmpty();
+        assertThat(orders.requestResend(UUID.randomUUID(), order)).isFalse();
+        assertThat(orders.requestResend(tenant, order)).isTrue();
+        assertThat(orders.requestResend(tenant, order)).isFalse();
+        assertThat(orders.delivery(tenant, order)).isPresent();
     }
     @Autowired private JdbcTemplate jdbc;
     @MockitoBean private BookingHoldClient booking;

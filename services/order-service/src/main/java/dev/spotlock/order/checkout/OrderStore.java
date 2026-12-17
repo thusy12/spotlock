@@ -1,5 +1,6 @@
 package dev.spotlock.order.checkout;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -159,6 +160,45 @@ class OrderStore {
                     receipt.holdExpiresAt(), tickets);
         });
     }
+
+    @Transactional(readOnly = true)
+    public List<BookingRow> bookings(UUID tenant, Instant from, Instant to, String status) {
+        scope(tenant);
+        return jdbc.query("""
+                SELECT id, customer_name, customer_email, status, total, currency, starts_at, ends_at, slot_id,
+                       confirmation_sent_at IS NOT NULL AND status = 'CONFIRMED' AND ends_at > clock_timestamp() AS resendable,
+                       (SELECT sum((item->>'quantity')::integer) FROM jsonb_array_elements(tier_snapshot) item) AS quantity
+                FROM checkout_order
+                WHERE tenant_id = ? AND starts_at >= ? AND starts_at < ?
+                  AND (? = 'ALL' OR status = ?)
+                  AND (status <> 'PENDING_PAYMENT' OR hold_expires_at > clock_timestamp())
+                ORDER BY starts_at DESC, id
+                """, (row, index) -> new BookingRow(row.getObject("id", UUID.class),
+                row.getString("customer_name"), row.getString("customer_email"), row.getString("status"),
+                row.getBigDecimal("total"), row.getString("currency"),
+                row.getObject("starts_at", OffsetDateTime.class).toInstant(),
+                row.getObject("ends_at", OffsetDateTime.class).toInstant(), row.getObject("slot_id", UUID.class),
+                row.getInt("quantity"), row.getBoolean("resendable")), tenant,
+                from.atOffset(ZoneOffset.UTC), to.atOffset(ZoneOffset.UTC), status, status);
+    }
+
+    @Transactional
+    public boolean requestResend(UUID tenant, UUID order) {
+        scope(tenant);
+        int updated = jdbc.update("""
+                UPDATE checkout_order SET confirmation_sent_at = NULL
+                WHERE tenant_id = ? AND id = ? AND status = 'CONFIRMED'
+                  AND confirmation_sent_at IS NOT NULL AND ends_at > clock_timestamp()
+                """, tenant, order);
+        if (updated == 0) {
+            return false;
+        }
+        events.resend(tenant, order);
+        return true;
+    }
+
+    record BookingRow(UUID id, String name, String email, String status, java.math.BigDecimal total,
+                      String currency, Instant startsAt, Instant endsAt, UUID slotId, int quantity, boolean resendable) {}
 
     @Transactional(readOnly = true)
     public Optional<Schedule> delivery(UUID tenant, UUID order) {
