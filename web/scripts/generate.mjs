@@ -9,7 +9,7 @@ if (!response.ok) throw new Error('Gateway returned ' + response.status)
 const { components: { schemas } } = await response.json()
 
 // Only generate the public availability DTOs. Stop on unfamiliar schema shapes.
-const names = ['PublishedOffering', 'AvailableSlot', 'Availability']
+const names = ['PublishedOffering', 'AvailableSlot', 'Availability', 'HoldInput', 'Hold']
 function typeOf(field) {
   if (field.$ref) {
     const name = field.$ref.split('/').at(-1)

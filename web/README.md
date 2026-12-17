@@ -13,7 +13,10 @@ npm.cmd --prefix web run dev
 
 Open http://localhost:5173/demo-studio or replace the slug with an existing business.
 The second path segment selects a published offering by ID. The calendar shows the next
-30 days in venue time and refreshes remaining capacity every 30 seconds. It does not reserve spots.
+30 days in venue time and refreshes remaining capacity every 30 seconds. Select a time, adjust the number of spots, and choose Reserve to create a temporary hold.
+The timer uses the gateway's expiresAt value. A hold lasts at most eight minutes and ends
+no later than the session start. Refreshing the activity in the same tab restores the timer.
+Retrying the same request after a network error reuses its key. A hold is not a paid booking.
 
 The optional local demo fixture inserts three classes and 14 days of sessions into a migrated
 booking database. Running it again leaves an existing demo-studio business untouched.

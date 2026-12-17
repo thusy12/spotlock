@@ -19,3 +19,15 @@ export interface Availability {
   timeZone: string
   slots: Array<AvailableSlot>
 }
+
+export interface HoldInput {
+  slotId: string
+  quantity: number
+}
+
+export interface Hold {
+  holdId: string
+  slotId: string
+  quantity: number
+  expiresAt: string
+}
