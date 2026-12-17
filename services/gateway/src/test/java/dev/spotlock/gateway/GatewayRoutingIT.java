@@ -76,6 +76,8 @@ class GatewayRoutingIT {
         assertThat(send(request("/booking/v3/api-docs")).body()).startsWith("/v3/api-docs|");
         assertThat(send(request("/public/orders").POST(HttpRequest.BodyPublishers.ofString("{}"))).body())
                 .startsWith("/public/orders|");
+        assertThat(send(request("/public/orders/example").header("X-Order-Token", "guest")).body())
+                .startsWith("/public/orders/example|");
         assertThat(send(request("/internal/holds/" + java.util.UUID.randomUUID())).statusCode()).isEqualTo(401);
     }
 

@@ -212,7 +212,8 @@ class TenantVenueIsolationIT {
 
         mvc.perform(get("/public/business-a/offerings"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(offeringId.toString()));
+                .andExpect(jsonPath("$[0].id").value(offeringId.toString()))
+                .andExpect(jsonPath("$[0].priceTiers[0].price.currency").value("LKR"));
         mvc.perform(get(path).param("from", from.toString()).param("to", to.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.timeZone").value("Asia/Colombo"))

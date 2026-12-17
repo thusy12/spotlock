@@ -5,7 +5,7 @@ import { attemptFor, countdown, createHold, HoldConflict, secondsLeft } from './
 import type { Attempt } from './holds'
 
 type Selection = { slot: AvailableSlot; date: string; time: string; timeZone: string }
-type Reservation = { hold: Hold; selection: Selection }
+export type Reservation = { hold: Hold; selection: Selection }
 
 function restore(key: string): Reservation | null {
   try {
@@ -24,6 +24,11 @@ function save(key: string, reservation: Reservation | null) {
   } catch {
     // Storage can be disabled. The in-memory timer still works in the current view.
   }
+}
+
+export function forgetHold(base: string, slug: string, offering: string, holdId: string) {
+  const key = ['spotlock.hold', base, slug, offering].join(':')
+  if (restore(key)?.hold.holdId === holdId) save(key, null)
 }
 
 export function useReservation(base: string, slug: string, offering: string) {
@@ -110,7 +115,7 @@ export function HoldSummary({ reservation, expire }: Readonly<{ reservation: Res
       <small>Time remaining</small>
       <strong role="timer" className={remaining <= 60 ? 'urgent' : ''}>{countdown(remaining)}</strong>
     </div>
-    <p className="hold-note">This is a temporary hold. Your spots are released automatically when the timer ends.</p>
+    <p className="hold-note">Complete checkout before the timer ends to keep your spots.</p>
   </section>
 }
 

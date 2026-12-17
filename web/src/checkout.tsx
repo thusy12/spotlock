@@ -1,0 +1,183 @@
+import { useState, type FormEvent } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js'
+import { loadStripe } from '@stripe/stripe-js'
+import { QRCodeSVG } from 'qrcode.react'
+import type { Offering } from './availability'
+import { forgetHold, type Reservation } from './reservation'
+import { checkout, money, receipt, ticketState, type Customer, type Receipt } from './orders'
+
+const key = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY?.trim()
+const configured = key?.startsWith('pk_test_')
+const accessKey = (id: string) => 'spotlock.receipt:' + id
+
+function CardPayment({ total, done, returnUrl }: Readonly<{ total: string; done: () => void; returnUrl: string }>) {
+  const stripe = useStripe()
+  const elements = useElements()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function pay(event: FormEvent) {
+    event.preventDefault()
+    if (!stripe || !elements || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await stripe.confirmPayment({
+        elements, confirmParams: { return_url: returnUrl }, redirect: 'if_required',
+      })
+      if (result.error) {
+        setError(result.error.message || 'Card payment failed.')
+        setBusy(false)
+      } else {
+        done()
+      }
+    } catch {
+      setError('Connection interrupted. Check your order before trying again.')
+      setBusy(false)
+    }
+  }
+  return <form className="checkout" onSubmit={pay}>
+    <h2>Test payment</h2>
+    <p>Use a Stripe test card only. No real money will be charged.</p>
+    <PaymentElement onLoadError={() => setError('Payment form unavailable. Check your Stripe test settings.')} />
+    {error && <p role="alert" className="feedback">{error}</p>}
+    <button type="submit" className="action" disabled={!stripe || !elements || busy}>
+      {busy ? 'Processing…' : 'Pay ' + total}
+    </button>
+    <button type="button" disabled={busy} onClick={done}>Check order status</button>
+  </form>
+}
+
+type Props = { base: string; slug: string; activity: Offering; reservation: Reservation }
+
+export function Checkout({ base, slug, activity, reservation }: Readonly<Props>) {
+  const { hold, selection } = reservation
+  const tiers = activity.priceTiers
+  const [choices, setChoices] = useState<number[]>(() => Array(hold.quantity).fill(0))
+  const [stripe] = useState(() => configured ? loadStripe(key) : null)
+  const navigate = useNavigate()
+  const selected = choices.map(i => tiers[i])
+  const order = useMutation({
+    retry: false,
+    mutationFn: async (guest: Customer) => {
+      try {
+        sessionStorage.setItem('spotlock.storageCheck', '1')
+        sessionStorage.removeItem('spotlock.storageCheck')
+      } catch {
+        throw new Error('Enable browser storage to access your ticket before booking.')
+      }
+      const created = await checkout(base, hold.holdId, guest, selected.map(tier => tier.name))
+      const details = { holdId: hold.holdId, token: created.token, activity: activity.name, date: selection.date,
+        time: selection.time, zone: selection.timeZone, slug, offering: activity.id }
+      sessionStorage.setItem(accessKey(created.order.id), JSON.stringify(details))
+      return created.order
+    },
+    onSuccess(created) {
+      if (created.status === 'CONFIRMED') navigate('/tickets/' + created.id, { replace: true })
+    },
+  })
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (order.isPending) return
+    const fields = new FormData(event.currentTarget)
+    const read = (name: string) => String(fields.get(name) ?? '').trim()
+    order.mutate({ name: read('name'), email: read('email'), phone: read('phone') || null })
+  }
+
+  if (order.data) {
+    const { id, total, currency, clientSecret } = order.data
+    if (!stripe || !clientSecret) return <Link to={'/tickets/' + id}>Check order status</Link>
+    const path = '/tickets/' + id
+    return <Elements stripe={stripe} options={{ clientSecret }}>
+      <CardPayment total={money(total, currency)} returnUrl={new URL(path, location.origin).href}
+        done={() => navigate(path, { replace: true })} />
+    </Elements>
+  }
+
+  if (!tiers.length || selected.some(tier => !tier)) return <p role="alert">No ticket prices available.</p>
+  const currency = selected[0].price.currency
+  const mixed = selected.some(tier => tier.price.currency !== currency)
+  const amount = selected.reduce((sum, tier) => sum + tier.price.amount, 0)
+  return <form className="checkout" onSubmit={submit}>
+    <h2>Guest checkout</h2>
+    <label>Full name<input name="name" required autoComplete="name" maxLength={200} pattern=".*\S.*" /></label>
+    <label>Email address<input name="email" type="email" required autoComplete="email" maxLength={254} /></label>
+    <label>Phone (optional)<input name="phone" type="tel" autoComplete="tel" maxLength={50} /></label>
+    {choices.map((value, index) => <label key={hold.holdId + '-' + (index + 1)}>Ticket {index + 1}
+      <select value={value} onChange={event => setChoices(choices.map((v, i) => i === index ? Number(event.target.value) : v))}>
+        {tiers.map((tier, i) => <option key={tier.name} value={i}>{tier.name} · {money(tier.price.amount, tier.price.currency)}</option>)}
+      </select>
+    </label>)}
+    {mixed ? <p role="alert">Choose tickets in the same currency.</p> : <strong>Total · {money(amount, currency)}</strong>}
+    {amount > 0 && !configured && <p className="feedback">Card payments need Stripe test configuration. Free tickets are available without Stripe.</p>}
+    {order.error && <p className="feedback" role="alert">{order.error.message}</p>}
+    <button className="action" type="submit" disabled={order.isPending || mixed || (amount > 0 && !configured)}>
+      {amount > 0 ? 'Continue to test payment' : 'Confirm free booking'}
+    </button>
+  </form>
+}
+
+const messages = {
+  waiting: 'Waiting for payment confirmation',
+  issuing: 'Preparing your tickets',
+  ready: 'Your tickets are ready',
+  expired: 'This hold has expired',
+  refunded: 'Payment refunded',
+  failed: 'Booking not completed',
+}
+
+type Details = { holdId: string; token: string; activity: string; date: string; time: string; zone: string; slug: string; offering: string }
+
+function TicketList({ data, details }: Readonly<{ data: Receipt; details: Details }>) {
+  const state = ticketState(data, Date.now())
+  return <>
+    <h2 role="status">{messages[state]}</h2>
+    <p>{details.activity} · {details.date} · {details.time} ({details.zone})</p>
+    <p>Order {data.id}</p>
+    <p>Total {money(data.total, data.currency)}</p>
+    {state === 'ready' && data.tickets.map(ticket => <section key={ticket.position} className="ticket">
+      <strong>Ticket {ticket.position} of {data.tickets.length}</strong>
+      <QRCodeSVG value={ticket.qrPayload} size={220} marginSize={4} title={'Ticket ' + ticket.position} />
+    </section>)}
+    {state === 'ready' && <p>Save your tickets now. This tab can access them for 24 hours.</p>}
+    {state === 'waiting' && <Link to={'/' + details.slug + '/' + details.offering}>Return to checkout</Link>}
+  </>
+}
+
+function readDetails(orderId: string): Details | null {
+  try {
+    return JSON.parse(sessionStorage.getItem(accessKey(orderId)) || 'null')
+  } catch {
+    return null
+  }
+}
+
+export function TicketPage({ base }: Readonly<{ base: string }>) {
+  const { orderId = '' } = useParams()
+  const details = readDetails(orderId)
+  const query = useQuery({
+    queryKey: ['receipt', orderId], enabled: Boolean(details?.token),
+    queryFn: async ({ signal }) => {
+      if (!details) throw new Error('Missing order access.')
+      const data = await receipt(base, orderId, details.token, signal)
+      if (data.status !== 'PENDING_PAYMENT') forgetHold(base, details.slug, details.offering, details.holdId)
+      return data
+    },
+    refetchInterval: query => {
+      const data = query.state.data
+      if (!data || query.state.error) return false
+      return ['waiting', 'issuing'].includes(ticketState(data, Date.now())) ? 2000 : false
+    },
+  })
+  return <main className="wrap receipt">
+    <Link to="/" className="brand">Spotlock</Link>
+    {!details && <p>Open your ticket in the tab where you checked out.</p>}
+    {details && query.isPending && <p role="status">Checking your order…</p>}
+    {details && query.data && <TicketList details={details} data={query.data} />}
+    {query.isError && <p role="alert">{query.error.message}</p>}
+    {details && <button type="button" className="action" onClick={() => query.refetch()}>Refresh order</button>}
+    <Link to={details ? '/' + details.slug : '/'}>Back to activities</Link>
+  </main>
+}

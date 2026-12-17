@@ -9,29 +9,34 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 @Transactional(readOnly = true)
 public class PublicAvailabilityStore {
+    private static final TypeReference<List<OfferingStore.PriceTier>> PRICES = new TypeReference<>() {};
+    private final JsonMapper json;
     private final JdbcTemplate jdbc;
 
     private final PublicTenantScope tenantScope;
 
-    PublicAvailabilityStore(JdbcTemplate jdbc, PublicTenantScope tenantScope) {
+    PublicAvailabilityStore(JdbcTemplate jdbc, PublicTenantScope tenantScope, JsonMapper json) {
+        this.json = json;
         this.jdbc = jdbc;
         this.tenantScope = tenantScope;
     }
 
     public Optional<List<PublishedOffering>> publishedOfferings(String slug) {
         return tenantScope.resolveWithinTransaction(slug).map(tenantId -> jdbc.query("""
-                SELECT id, name, description, type, duration_minutes
+                SELECT id, name, description, type, duration_minutes, price_tiers
                 FROM offering WHERE tenant_id = ? AND status = 'PUBLISHED'
                 ORDER BY name, id
                 """, (row, index) -> new PublishedOffering(row.getObject("id", UUID.class),
                 row.getString("name"), row.getString("description"), row.getString("type"),
-                row.getInt("duration_minutes")), tenantId));
+                row.getInt("duration_minutes"), json.readValue(row.getString("price_tiers"), PRICES)), tenantId));
     }
 
     public Optional<Availability> availability(String slug, UUID offeringId, Instant from, Instant to, Instant now) {
@@ -66,7 +71,8 @@ public class PublicAvailabilityStore {
                 tenantId, offeringId));
     }
 
-    public record PublishedOffering(UUID id, String name, String description, String type, int durationMinutes) {}
+    public record PublishedOffering(UUID id, String name, String description, String type, int durationMinutes,
+                                    List<OfferingStore.PriceTier> priceTiers) {}
 
     public record Availability(UUID offeringId, String timeZone, List<AvailableSlot> slots) {}
 

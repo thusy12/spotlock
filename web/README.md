@@ -29,3 +29,26 @@ Set VITE_GATEWAY_URL and VITE_TENANT_SLUG in web/.env to change the defaults
 (http://127.0.0.1:8080 and demo-studio). These variables are public. Keep credentials out of them.
 Use localhost for the browser origin to match the gateway CORS configuration.
 Generate the checked-in public models again after changes to the booking OpenAPI document.
+
+## Guest checkout
+
+Start the order service alongside booking and the gateway using the root README.
+For a free browser test, run the following from the repository root after loading
+demo-studio. It adds Studio Tour once, with two weeks of sessions.
+
+```powershell
+Get-Content -Raw infra/demo-checkout.sql | docker compose --env-file .env -f infra/docker-compose.yml --profile infra exec -T postgres psql -v ON_ERROR_STOP=1 -U spotlock -d spotlock_booking
+```
+
+Open http://localhost:5173/demo-studio, select Studio Tour, hold a time and
+confirm with a test guest name and email. The tab stores the order access
+token in session storage. Refresh to check that the QR ticket returns.
+Opening the URL in a separate browser profile should show no ticket.
+
+For paid sessions set VITE_STRIPE_PUBLISHABLE_KEY in web/.env to the
+pk_test_ key from the same sandbox as the order service. Restart Vite or
+rebuild the preview. Keep secret keys on the server. Forward events with
+`stripe listen --forward-to localhost:8083/webhooks/stripe` and configure the
+listener signing secret on the order service before starting it. Use a
+[Stripe test card](https://docs.stripe.com/testing) on a paid class.
+Verify that tickets appear only after server confirmation and issuance.

@@ -131,7 +131,7 @@ While the hold is active, repeating the same checkout resumes the saved order an
 | Method | Path | Who | Purpose | Req IDs |
 |---|---|---|---|---|
 | POST | `/public/orders` | holder | Create order from hold `{ holdId, customer, tiers[] }` → payment client secret | BKG-1, PAY-1 |
-| GET | `/public/orders/{id}?token=` | customer (signed link) | Order status, tickets | TKT-2 |
+| GET | `/public/orders/{id}` | guest with `X-Order-Token` returned by POST (24 hours) | Order status, total and issued QR tickets | TKT-2 |
 | POST | `/public/orders/{id}/cancel?token=` | customer | Cancel within policy | WL-1, PAY-5 |
 | POST | `/webhooks/stripe` | Stripe (signature verified) | Payment events | PAY-1, PAY-6 |
 | GET | `/orders` | STAFF+ | Search bookings | RPT-3 |

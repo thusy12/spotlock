@@ -12,6 +12,7 @@ import java.util.UUID;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import dev.spotlock.order.domain.OrderStatus;
 import dev.spotlock.order.payment.PaymentGateway;
+import dev.spotlock.order.ticket.TicketSigner;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -21,6 +22,9 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -31,11 +35,22 @@ class CheckoutController {
     private final BookingHoldClient booking;
     private final OrderStore orders;
     private final PaymentGateway payments;
+    private final TicketSigner signer;
 
-    CheckoutController(BookingHoldClient booking, OrderStore orders, PaymentGateway payments) {
+    CheckoutController(BookingHoldClient booking, OrderStore orders, PaymentGateway payments, TicketSigner signer) {
+        this.signer = signer;
         this.booking = booking;
         this.orders = orders;
         this.payments = payments;
+    }
+
+    @GetMapping("/public/orders/{id}")
+    ResponseEntity<OrderStore.Receipt> receipt(@PathVariable UUID id,
+            @RequestHeader(value = "X-Order-Token", required = false) String token) {
+        var receipt = signer.guestTenant(token, id, Instant.now())
+                .flatMap(tenant -> orders.receipt(tenant, id))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found."));
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(receipt);
     }
 
     @PostMapping("/public/orders")
@@ -55,6 +70,8 @@ class CheckoutController {
                 }
             }
             return ResponseEntity.created(URI.create("/public/orders/" + order.id()))
+                    .header("X-Order-Token", signer.guestToken(hold.tenantId(), order.id(),
+                            Instant.now().plus(java.time.Duration.ofHours(24))))
                     .cacheControl(org.springframework.http.CacheControl.noStore()).body(order);
         } catch (PaymentGateway.InvalidAmount exception) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "Order amount cannot be charged in this currency.");

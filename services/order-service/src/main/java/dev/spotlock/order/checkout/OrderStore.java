@@ -137,6 +137,31 @@ class OrderStore {
         }, tenant, request.holdId()).stream().findFirst();
     }
 
+    @Transactional(readOnly = true)
+    public Optional<Receipt> receipt(UUID tenant, UUID order) {
+        scope(tenant);
+        return jdbc.query("""
+                SELECT status, total, currency, hold_expires_at FROM checkout_order
+                WHERE tenant_id = ? AND id = ?
+                """, (row, index) -> new Receipt(order, row.getString("status"), row.getBigDecimal("total"),
+                row.getString("currency"), row.getObject("hold_expires_at", OffsetDateTime.class).toInstant(),
+                List.of()), tenant, order).stream().findFirst().map(receipt -> {
+            if (!"CONFIRMED".equals(receipt.status())) {
+                return receipt;
+            }
+            var tickets = jdbc.query("""
+                    SELECT position, qr_payload FROM ticket
+                    WHERE tenant_id = ? AND order_id = ? AND status = 'VALID' ORDER BY position
+                    """, (row, index) -> new IssuedTicket(row.getInt(1), row.getString(2)), tenant, order);
+            return new Receipt(order, receipt.status(), receipt.total(), receipt.currency(),
+                    receipt.holdExpiresAt(), tickets);
+        });
+    }
+
+    record Receipt(UUID id, String status, java.math.BigDecimal total, String currency,
+                   java.time.Instant holdExpiresAt, List<IssuedTicket> tickets) {}
+    record IssuedTicket(int position, String qrPayload) {}
+
     private void scope(UUID tenant) {
         jdbc.execute("SET LOCAL ROLE spotlock_order_runtime");
         jdbc.queryForObject("SELECT set_config('spotlock.tenant_id', ?, true)", String.class, tenant.toString());
