@@ -1,7 +1,7 @@
 CREATE TABLE staff_cancellation_audit (
     tenant_id uuid NOT NULL,
     order_id uuid NOT NULL,
-    actor text NOT NULL CHECK (btrim(actor) <> ''),
+    actor text NOT NULL CHECK (char_length(btrim(actor)) > 0),
     refund_choice text NOT NULL CHECK (refund_choice IN ('POLICY', 'FULL')),
     refund numeric NOT NULL CHECK (refund >= 0),
     currency varchar(3) NOT NULL,
