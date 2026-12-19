@@ -116,6 +116,9 @@ class StripeWebhookIT {
         retryNow();
         refunds.processOne();
         assertThat(status(order)).isEqualTo("EXPIRED");
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM order_outbox WHERE message_key = ? AND body->>'type' = 'order.refunded'
+                """, Integer.class, order.toString())).isZero();
         assertThat(jdbc.queryForObject("SELECT refund_id FROM refund_request WHERE order_id = ?",
                 String.class, order)).isEqualTo(refundId);
 

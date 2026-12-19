@@ -38,6 +38,11 @@ public class OrderEvents {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
+    public void refunded(UUID tenant, UUID order) {
+        append(tenant, order, "order.refunded");
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
     public void failed(UUID tenant, UUID order) {
         append(tenant, order, "order.failed");
     }

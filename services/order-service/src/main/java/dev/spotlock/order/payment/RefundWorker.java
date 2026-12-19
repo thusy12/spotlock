@@ -2,6 +2,7 @@ package dev.spotlock.order.payment;
 
 import java.util.UUID;
 
+import dev.spotlock.order.messaging.OrderEvents;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -13,10 +14,12 @@ public class RefundWorker {
     private final JdbcTemplate jdbc;
     private final PaymentGateway gateway;
     private final boolean enabled;
+    private final OrderEvents events;
 
-    RefundWorker(JdbcTemplate jdbc, PaymentGateway gateway,
+    RefundWorker(JdbcTemplate jdbc, PaymentGateway gateway, OrderEvents events,
                  @Value("${spotlock.outbox.enabled:true}") boolean enabled) {
         this.jdbc = jdbc;
+        this.events = events;
         this.gateway = gateway;
         this.enabled = enabled;
     }
@@ -61,12 +64,16 @@ public class RefundWorker {
                         completed_at = CASE WHEN ? THEN clock_timestamp() END
                     WHERE tenant_id = ? AND order_id = ?
                     """, result.id(), result.succeeded(), key.tenant(), key.order());
-            if (result.succeeded() && jdbc.update("""
+            if (!result.succeeded()) {
+                return;
+            }
+            if (jdbc.update("""
                     UPDATE checkout_order SET status = CASE WHEN status = 'CANCELLED' THEN status ELSE 'REFUNDED' END
                     WHERE tenant_id = ? AND id = ? AND status IN ('FAILED', 'EXPIRED', 'CANCELLED')
                     """, key.tenant(), key.order()) != 1) {
                 throw new IllegalStateException("Unexpected order state during refund");
             }
+            events.refunded(key.tenant(), key.order());
         } catch (PaymentGateway.Unavailable unavailable) {
             jdbc.update("""
                     UPDATE refund_request SET retry_at = clock_timestamp() + interval '1 minute'

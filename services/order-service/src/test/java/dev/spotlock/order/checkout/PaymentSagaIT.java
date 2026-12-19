@@ -159,7 +159,7 @@ class PaymentSagaIT {
         });
         org.mockito.Mockito.verify(stripe).refund(order, "pi_saga", 625L, "LKR", null);
         assertThat(orders.queryForObject("SELECT count(*) FROM order_outbox WHERE message_key = ?",
-                Integer.class, order.toString())).isEqualTo(2);
+                Integer.class, order.toString())).isEqualTo(3);
     }
 
     private static void seedHold(JdbcTemplate db, UUID tenant, UUID slot, UUID hold) {

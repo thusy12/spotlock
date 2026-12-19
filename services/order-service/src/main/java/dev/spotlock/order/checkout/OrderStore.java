@@ -221,6 +221,42 @@ class OrderStore {
                 """, tenant, order);
     }
 
+    enum NoticeKind { CANCELLATION, REFUND }
+
+    record Notice(String email, java.math.BigDecimal amount, String currency) {}
+
+    @Transactional(readOnly = true)
+    public Optional<Notice> pendingNotice(UUID tenant, UUID order, NoticeKind kind) {
+        scope(tenant);
+        return jdbc.query("""
+                SELECT customer_email, COALESCE(cancellation_refund, total), currency
+                FROM checkout_order o WHERE tenant_id = ? AND id = ? AND (
+                    (? = 'CANCELLATION' AND status = 'CANCELLED' AND cancellation_sent_at IS NULL)
+                    OR (? = 'REFUND' AND refund_sent_at IS NULL AND EXISTS (
+                        SELECT 1 FROM refund_request r WHERE r.tenant_id = o.tenant_id
+                        AND r.order_id = o.id AND r.completed_at IS NOT NULL)))
+                """, (rs, i) -> new Notice(rs.getString(1), rs.getBigDecimal(2), rs.getString(3)),
+                tenant, order, kind.name(), kind.name()).stream().findFirst();
+    }
+
+    @Transactional
+    public void markNoticeDelivered(UUID tenant, UUID order, NoticeKind kind) {
+        scope(tenant);
+        if (kind == NoticeKind.CANCELLATION) {
+            jdbc.update("""
+                    UPDATE checkout_order SET cancellation_sent_at = clock_timestamp()
+                    WHERE tenant_id = ? AND id = ? AND status = 'CANCELLED' AND cancellation_sent_at IS NULL
+                    """, tenant, order);
+        } else {
+            jdbc.update("""
+                    UPDATE checkout_order o SET refund_sent_at = clock_timestamp()
+                    WHERE tenant_id = ? AND id = ? AND refund_sent_at IS NULL AND EXISTS (
+                        SELECT 1 FROM refund_request r WHERE r.tenant_id = o.tenant_id
+                        AND r.order_id = o.id AND r.completed_at IS NOT NULL)
+                    """, tenant, order);
+        }
+    }
+
     record Schedule(String email, java.time.Instant startsAt, java.time.Instant endsAt) {}
 
     record Receipt(UUID id, String status, java.math.BigDecimal total, String currency,

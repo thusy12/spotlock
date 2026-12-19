@@ -17,10 +17,14 @@ class OrderClient {
         if (secret.isBlank() || secret.length() < 32) {
             throw new IllegalArgumentException("Configure a notification secret of at least 32 characters");
         }
+        client = internalClient(url, secret);
+    }
+
+    static RestClient internalClient(String url, String secret) {
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
         factory.setReadTimeout(5000);
-        client = RestClient.builder().baseUrl(url).requestFactory(factory)
+        return RestClient.builder().baseUrl(url).requestFactory(factory)
                 .defaultHeader("X-Notification-Key", secret).build();
     }
 
@@ -32,5 +36,15 @@ class OrderClient {
         client.post().uri(PATH, tenant, order).retrieve().toBodilessEntity();
     }
 
+    Notice pending(UUID tenant, UUID order, Kind kind) {
+        return client.get().uri(PATH + "/{kind}", tenant, order, kind).retrieve().body(Notice.class);
+    }
+
+    void delivered(UUID tenant, UUID order, Kind kind) {
+        client.post().uri(PATH + "/{kind}", tenant, order, kind).retrieve().toBodilessEntity();
+    }
+
+    enum Kind { CANCELLATION, REFUND }
+    record Notice(String email, java.math.BigDecimal amount, String currency) {}
     record Delivery(String email, Instant startsAt, Instant endsAt, String token) {}
 }

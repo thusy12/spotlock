@@ -42,6 +42,7 @@ services:
       dockerfile: ../../../infra/Dockerfile
     environment:
       <<: *core
+      SPOTLOCK_NOTIFICATION_SECRET: ${SPOTLOCK_NOTIFICATION_SECRET:?required}
       BOOKING_DB_URL: jdbc:postgresql://postgres:5432/spotlock_booking
     depends_on:
       postgres: {condition: service_healthy}
@@ -72,6 +73,7 @@ services:
     environment:
       SPOTLOCK_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       SPOTLOCK_ORDER_URL: http://orders:8083
+      SPOTLOCK_BOOKING_URL: http://booking:8082
       SPOTLOCK_WEB_URL: https://${PAGES_HOST:-demo.invalid}
       SPOTLOCK_NOTIFICATION_SECRET: ${SPOTLOCK_NOTIFICATION_SECRET:?required}
       SPRING_MAIL_HOST: mailpit
