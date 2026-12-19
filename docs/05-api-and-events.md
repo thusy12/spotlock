@@ -137,7 +137,8 @@ While the hold is active, repeating the same checkout resumes the saved order an
 | POST | `/webhooks/stripe` | Stripe (signature verified) | Payment events | PAY-1, PAY-6 |
 | GET | `/orders` | STAFF+ | List one week by local `from` date, IANA `zone` and optional `status` | RPT-3 |
 | POST | `/orders/{id}/resend` | STAFF+ | Queue a confirmation to the original recipient after a previous delivery | NOT-1 |
-| POST | `/orders/{id}/cancel` | MANAGER+ | Staff cancel with refund choice | WL-1, PAY-5 |
+| GET | `/orders/{id}/cancel?choice=POLICY` | MANAGER+ | Review policy or full refund | WL-1, PAY-5 |
+| POST | `/orders/{id}/cancel?choice=POLICY` | MANAGER+ | Confirm the selected refund | WL-1, PAY-5, PRV-3 |
 | POST | `/orders/walk-in` | STAFF+ | Walk-in booking paid offline | RPT-5 |
 | POST | `/check-ins` | STAFF | Validate a scanned QR `{ payload, door, deviceId }` → result | TKT-3 |
 | GET | `/check-ins/manifest?slotId` | STAFF | Ticket list for offline scanning | TKT-4 |
@@ -164,6 +165,19 @@ On success the order stays `CANCELLED` and its tickets are invalid. The order ID
 single cancellation even if a retry uses another key. A positive amount queues one refund.
 Poll the preview until `refunded` is true for that amount. Zero never calls Stripe.
 Booking consumes `order.cancelled` and releases the converted hold's sold spots once.
+
+### Staff cancellation
+
+Owners and managers use their console bearer token. Use the same choice on preview and
+confirmation. `POLICY` uses the saved rules before the start and gives zero once the session
+starts. `FULL` returns the entire payment. Both require a confirmed order with all tickets valid.
+Send an `Idempotency-Key` and the preview amount as `expectedRefund` in the JSON body.
+A changed amount returns 409. A repeat cancellation returns the original result.
+
+The same transaction invalidates tickets, records the cancellation, queues any positive refund
+and writes the outbox event. Migration V10 adds `staff_cancellation_audit` with the tenant,
+order, JWT subject, choice, amount, currency and time. The record describes the staff decision.
+Check `refunded` on the preview for payment completion.
 
 ## notification-service
 

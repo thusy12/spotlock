@@ -70,7 +70,10 @@ while the confirmation is open requires another review.
 Sign into the console and select Bookings. Choose a week, filter by status or
 search by guest, activity or order ID. Confirmations can be resent after
 delivery and before the session ends. Check Mailpit for the new message.
-Cancellation is a disabled preview. Orders predating schedule snapshots
+Owners and managers can choose **Cancel booking** on a confirmed order. Review the
+policy amount or select **Full refund**, then confirm to invalidate all tickets.
+**Keep booking** closes the review without changing the order. A positive refund
+is queued for Stripe. Orders predating schedule snapshots
 do not appear in the weekly report.
 
 Open http://localhost:5173/widget-demo.html or embed the following on another

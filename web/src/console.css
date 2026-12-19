@@ -27,3 +27,5 @@
 .booking-panel button:disabled { opacity:.55; cursor:default; }
 .booking-panel .console-tools { margin:16px 0; }
 @media (max-width:900px) { .booking-panel .session { grid-template-columns:1fr; } }
+.cancel-review { display:grid; gap:8px; max-width:260px; }
+.cancel-review select { max-width:100%; min-width:0; }
