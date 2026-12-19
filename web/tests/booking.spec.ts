@@ -9,7 +9,7 @@ test('widget opens a class booking and the guest receives a persistent QR ticket
   await page.getByRole('link', { name: 'Book a spot' }).click()
   const booking = await opened
   await booking.getByRole('link', { name: /Studio Tour/ }).click()
-  await booking.locator('.slot-choice:enabled').first().click()
+  await booking.locator('.slot-choice:enabled').filter({ hasNot: booking.locator('.full') }).first().click()
   await booking.getByRole('button', { name: 'Reserve 1 spot' }).click()
   await booking.getByLabel('Full name').fill('Browser Test')
   await booking.getByLabel('Email address').fill('browser-' + Date.now() + '@example.com')

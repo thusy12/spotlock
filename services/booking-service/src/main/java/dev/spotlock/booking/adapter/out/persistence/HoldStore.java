@@ -68,8 +68,12 @@ public class HoldStore {
             throw new Rejected(visible ? Reason.SLOT_UNAVAILABLE : Reason.SLOT_NOT_FOUND);
         }
 
+        return recordHold(tenantId, slotId, quantity, idempotencyKey, expiry.getFirst());
+    }
+
+    // Caller has already reserved this quantity in slot.held in the same transaction.
+    Hold recordHold(UUID tenantId, UUID slotId, int quantity, String idempotencyKey, OffsetDateTime expiresAt) {
         UUID holdId = UUID.randomUUID();
-        OffsetDateTime expiresAt = expiry.getFirst();
         jdbc.update("""
                 INSERT INTO booking_hold (tenant_id, id, slot_id, quantity, idempotency_key, expires_at)
                 VALUES (?, ?, ?, ?, ?, ?)

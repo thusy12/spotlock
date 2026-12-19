@@ -32,9 +32,32 @@ Specification only. Endpoints are grouped by owning service; the gateway exposes
 | POST | `/public/{tenantSlug}/holds` | public | Create hold `{ slotId, quantity | seatIds[] }` → `201` with `expiresAt`; `409` if not enough capacity | AVL-2,3 |
 | DELETE | `/public/holds/{holdId}` | holder | Release hold | AVL-4 |
 | POST | `/public/{tenantSlug}/waitlist` | public | Join waitlist `{ slotId, quantity, email }` | WL-2 |
-| POST | `/public/waitlist-offers/{offerId}/accept` | offer holder | Accept → creates hold | WL-3 |
+| GET | `/public/waitlist-offers/{offerId}?tenantSlug=demo-studio` | offer holder | Preview the group size, session and deadline | WL-3 |
+| POST | `/public/waitlist-offers/{offerId}/accept?tenantSlug=demo-studio` | offer holder | Accept → creates hold | WL-3 |
 | GET | `/waitlist?slotId` | STAFF+ | Waitlist with optional ML ranking | WL-4 |
 | POST | `/waitlist/{slotId}/offers` | MANAGER+ | Send offers to selected entries | WL-3 |
+
+#### Automatic waitlist offers
+
+Join a full, open session with a positive quantity up to the smaller of slot capacity and the
+offering's per-order limit. Include an `Idempotency-Key` of 1 to 128 characters. The API returns
+202 for a new entry or a duplicate active email on this slot. Email matching ignores case.
+A key reused with different details returns 409. A session with available spots also returns 409.
+
+A cancellation, hold release or expiry makes offers in the same transaction that frees capacity.
+The first waiting group that fits receives its whole quantity. Larger groups keep their position.
+Each offer counts against `slot.held` immediately and lasts up to two hours, capped by booking close
+and session start. The expiry job releases unanswered offers and repeats selection under the slot lock.
+
+Use the entry ID as the offer ID. The offer preview and acceptance require the business slug and
+the private `X-Offer-Token` header. A wrong token returns 404. An expired offer returns 410.
+Acceptance requires an `Idempotency-Key` and converts the reserved quantity to a normal checkout
+hold of up to eight minutes. Repeated acceptance returns the original hold without extending it.
+The order service still enforces per-customer purchase limits.
+
+The `booking.waitlist` topic uses the slot ID as the key. Its offer-created event contains a private
+invitation token and contact address for delivery. Restrict access to that topic and the outbox.
+Do not log invitation URLs or tokens.
 
 #### Try the booking API through the local gateway
 
@@ -267,7 +290,7 @@ Replaying a payment must leave one confirmation, one capacity change and one tic
 | `hold.expired` | holdId, slotId, quantity, expiresAt |
 | `order.confirmed`, `order.failed`, `hold.converted`, `hold.released` (v1) | orderId, holdId, slotId, quantity |
 | `order.cancelled` (v1) | orderId, holdId, slotId, quantity |
-| `waitlist.offer-created` | offerId, entryId, slotId, quantity, email, expiresAt |
+| `waitlist.offer-created` | offerId, entryId, slotId, offeringId, tenantSlug, quantity, email, expiresAt, token |
 | `ticket.checked-in` | ticketId, slotId, scannedAt, door, result |
 | `seat.state-changed` | slotId, seatId, state |
 

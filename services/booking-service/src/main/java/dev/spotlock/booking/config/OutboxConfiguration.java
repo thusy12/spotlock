@@ -26,6 +26,11 @@ class OutboxConfiguration {
     }
 
     @Bean
+    NewTopic waitlistTopic() {
+        return TopicBuilder.name("booking.waitlist").partitions(1).replicas(1).build();
+    }
+
+    @Bean
     NewTopic ordersTopic() {
         return TopicBuilder.name(OrderConfirmed.TOPIC).partitions(1).replicas(1).build();
     }
