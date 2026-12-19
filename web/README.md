@@ -57,9 +57,10 @@ Verify that tickets appear only after server confirmation and issuance.
 
 Select **Full / Join waitlist** on a full session, enter an email and group size, and join.
 Release capacity by cancelling a test booking or letting a hold expire. Booking publishes
-an invitation through its transactional outbox. Email delivery is a separate Day 37 task.
+an invitation through its transactional outbox. With [notifications configured](../README.md#test-booking-emails),
+open [Mailpit](http://localhost:8025), find the invitation for that guest and click **Review offer**.
 
-For local test data only, use PowerShell from the repository root to find the latest invitation.
+If the notification service is offline, use PowerShell with local test data only from the repository root to find the latest invitation.
 The output contains a private link. Keep it out of screenshots and shared logs.
 
 ```powershell

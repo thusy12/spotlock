@@ -40,6 +40,8 @@ public class BookingSecurity {
                         .requestMatchers(HttpMethod.POST, "/public/{tenantSlug}/holds", "/public/{tenantSlug}/waitlist",
                                 "/public/waitlist-offers/{id}/accept").permitAll()
                         .requestMatchers(HttpMethod.GET, "/public/waitlist-offers/{id}").permitAll()
+                        .requestMatchers("/internal/notifications/{tenant}/sessions/{slot}",
+                                "/internal/notifications/{tenant}/offers/{id}").permitAll()
                         .requestMatchers(HttpMethod.GET, "/internal/holds/{id}").hasAuthority("CHECKOUT_HOLD_READ")
                         .requestMatchers("/tenant", "/tenant/**", "/tenants").hasRole("OWNER")
                         .requestMatchers(HttpMethod.GET, "/slots", "/slots/**").hasAnyRole("OWNER", "MANAGER", "STAFF")

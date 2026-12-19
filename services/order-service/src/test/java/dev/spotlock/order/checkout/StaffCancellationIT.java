@@ -44,6 +44,8 @@ class StaffCancellationIT {
     @Autowired CancellationController controller;
     @Autowired JdbcTemplate jdbc;
     @Autowired RefundWorker worker;
+    @Autowired OrderStore store;
+    @Autowired dev.spotlock.order.ticket.TicketSigner signer;
     @MockitoBean PaymentGateway stripe;
 
     @Test
@@ -89,9 +91,25 @@ class StaffCancellationIT {
         assertThat(jdbc.queryForObject("""
                 SELECT count(*) FROM order_outbox WHERE tenant_id = ? AND message_key = ? AND body->>'type' = 'order.cancelled'
                 """, Integer.class, tenant, order.toString())).isOne();
+        var cancelled = OrderStore.NoticeKind.CANCELLATION;
+        var refunded = OrderStore.NoticeKind.REFUND;
+        assertThat(store.pendingNotice(UUID.randomUUID(), order, cancelled)).isEmpty();
+        String secret = UUID.randomUUID().toString();
+        var notifications = new ConfirmationController(store, signer, secret);
+        assertThatThrownBy(() -> notifications.notice(tenant, order, cancelled, "wrong")).hasMessageContaining("403");
+        assertThat(notifications.notice(tenant, order, cancelled, secret).getBody().email()).isEqualTo("test@example.com");
+        assertThat(store.pendingNotice(tenant, order, refunded)).isEmpty();
+        notifications.noticeDelivered(tenant, order, cancelled, secret);
+        assertThat(store.pendingNotice(tenant, order, cancelled)).isEmpty();
         when(stripe.refund(order, "pi_staff", 1000L, "LKR", null)).thenReturn(new PaymentGateway.Refund("re_staff", true));
         worker.processOne();
         worker.processOne();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM order_outbox WHERE tenant_id = ? AND message_key = ? AND body->>'type' = 'order.refunded'
+                """, Integer.class, tenant, order.toString())).isOne();
+        assertThat(store.pendingNotice(tenant, order, refunded).orElseThrow().amount()).isEqualByComparingTo("10");
+        store.markNoticeDelivered(tenant, order, refunded);
+        assertThat(store.pendingNotice(tenant, order, refunded)).isEmpty();
         verify(stripe).refund(order, "pi_staff", 1000L, "LKR", null);
         assertThat(controller.staffPreview(manager, order, POLICY).getBody().refunded()).isTrue();
     }

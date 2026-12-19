@@ -16,6 +16,7 @@ spring:
       "[mail.smtp.writetimeout]": 5000
 
 spotlock:
+  booking-url: ${SPOTLOCK_BOOKING_URL:http://localhost:8082}
   order-url: ${SPOTLOCK_ORDER_URL:http://localhost:8083}
   web-url: ${SPOTLOCK_WEB_URL:http://localhost:5173}
   secret: ${SPOTLOCK_NOTIFICATION_SECRET}

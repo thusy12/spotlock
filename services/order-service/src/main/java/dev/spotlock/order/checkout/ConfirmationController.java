@@ -48,6 +48,23 @@ class ConfirmationController {
         orders.markDelivered(tenant, order);
     }
 
+    @GetMapping("/{kind}")
+    ResponseEntity<OrderStore.Notice> notice(@PathVariable UUID tenant, @PathVariable UUID order,
+            @PathVariable OrderStore.NoticeKind kind, @RequestHeader(value = "X-Notification-Key", defaultValue = "") String key) {
+        authorize(key);
+        return orders.pendingNotice(tenant, order, kind)
+                .map(body -> ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body))
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    @PostMapping("/{kind}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void noticeDelivered(@PathVariable UUID tenant, @PathVariable UUID order, @PathVariable OrderStore.NoticeKind kind,
+            @RequestHeader(value = "X-Notification-Key", defaultValue = "") String key) {
+        authorize(key);
+        orders.markNoticeDelivered(tenant, order, kind);
+    }
+
     private void authorize(String key) {
         if (secret.isBlank() || secret.length() < 32 || !MessageDigest.isEqual(secret.getBytes(UTF_8), key.getBytes(UTF_8))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);

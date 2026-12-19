@@ -21,7 +21,8 @@ class OrderSecurity {
                 .authorizeHttpRequests(routes -> routes
                         .requestMatchers(HttpMethod.POST, "/public/orders", "/public/orders/{id}/cancel", "/webhooks/stripe").permitAll()
                         .requestMatchers(HttpMethod.GET, "/public/orders/{id}", "/public/orders/{id}/cancel").permitAll()
-                        .requestMatchers("/internal/confirmations/{tenant}/{order}").permitAll()
+                        .requestMatchers("/internal/confirmations/{tenant}/{order}",
+                                "/internal/confirmations/{tenant}/{order}/{kind}").permitAll()
                         .requestMatchers("/orders", "/orders/{id}/resend", "/orders/{id}/cancel").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(Customizer.withDefaults()))

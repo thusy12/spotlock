@@ -231,12 +231,13 @@ one signed QR payload per person. A failed payment releases the active hold. If 
 are issued. A refund worker retries unavailable requests and checks pending refunds by Stripe ID.
 Only a successful refund changes the order to REFUNDED. Test refunds require a sandbox key with refund access.
 
-## Test booking confirmation emails
+## Test booking emails
 
 Start Mailpit and Kafka with the local infrastructure. Build the repository with
 `./mvnw clean verify` before starting the services. Generate a shared notification
-key once in PowerShell and start both order-service and notification-service
-from that environment. The order service also needs the settings described above.
+key once in PowerShell. Use the same `SPOTLOCK_NOTIFICATION_SECRET` for booking-service,
+order-service and notification-service. Restart any of these services already running without
+the key. For IntelliJ, set the same value in all three run configurations. The order service also needs the settings described above.
 
 ```powershell
 $key = New-Object byte[] 32
@@ -264,6 +265,32 @@ a matching tenant and order. Keep this API off the public gateway. The consumer
 skips older orders missing session times and records delivery after SMTP accepts
 the message. A crash between SMTP acceptance and acknowledgement can cause a
 duplicate email. Use Mailpit locally so no mail leaves your machine.
+
+### Preview cancellations, refunds and waitlist offers
+
+With Mailpit running, use this optional test from the repository root to send three synthetic
+examples to `day37@example.test` on loopback SMTP. It needs no database or payment credentials.
+
+```powershell
+.\mvnw.cmd -pl services/notification-service -am test "-Dtest=MailpitPreview" "-Dsurefire.failIfNoSpecifiedTests=false"
+```
+
+Open [Mailpit](http://localhost:8025) and search for `to:day37@example.test`. Check the
+HTML and plain text. The example logo URL and invitation IDs are placeholders. To test a
+working offer link, [join a full session](web/README.md#test-the-waitlist-locally) with
+the services running. Cancel a booking to release capacity, then open **Review offer** in
+the waitlisted guest's message. Opening the link does not accept the offer.
+
+All four email types use the business name and venue time zone. The default accent is
+`#0f766e`. To configure a business, set `tenant.email_colour` (six hexadecimal digits after
+`#`) and `tenant.email_logo_url` (a public HTTPS image URL) on that business row in
+`spotlock_booking`. Setting both to NULL restores the defaults. A logo is optional.
+
+Cancellation mail reports the amount due, including zero. A positive refund generates a
+separate receipt only after the payment provider reports success. Notifications read
+session details and pending offers through the booking service at `SPOTLOCK_BOOKING_URL`
+(default `http://localhost:8082`). Delivery timestamps prevent replays from resending
+acknowledged messages. An expired or accepted offer is skipped.
 
 Both the local stack and the hosted demo use Mailpit. Real email delivery would require a verified sender and an SMTP provider.
 

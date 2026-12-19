@@ -45,7 +45,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {"spotlock.outbox.enabled=false", "spring.kafka.listener.auto-startup=false",
-        "spotlock.holds.expiry-initial-delay=PT1H"})
+        "spotlock.holds.expiry-initial-delay=PT1H",
+        "SPOTLOCK_NOTIFICATION_SECRET=local-notification-test-key-32-bytes"})
 @Testcontainers
 @AutoConfigureMockMvc
 class HoldLifecycleIT {
@@ -279,6 +280,20 @@ class HoldLifecycleIT {
                 .content(body)).andExpect(status().isAccepted());
         assertThat(lifecycle.release(UUID.randomUUID(), tenant, order)).isTrue();
         var offer = invitation("guest@example.com");
+        String secret = "local-notification-test-key-32-bytes";
+        String internal = "/internal/notifications/" + tenant;
+        String pending = internal + "/offers/" + offer.id();
+        mvc.perform(get(pending)).andExpect(status().isForbidden());
+        mvc.perform(get(internal + "/sessions/" + slot).header("X-Notification-Key", secret))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.business").value("Demo"))
+                .andExpect(jsonPath("$.zone").value("Asia/Colombo"));
+        mvc.perform(get(pending.replace(tenant.toString(), UUID.randomUUID().toString())).header("X-Notification-Key", secret))
+                .andExpect(status().isNoContent());
+        mvc.perform(get(pending).header("X-Notification-Key", secret)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("guest@example.com"))
+                .andExpect(jsonPath("$.token").value(offer.token().toString()));
+        mvc.perform(post(pending).header("X-Notification-Key", secret)).andExpect(status().isNoContent());
+        mvc.perform(get(pending).header("X-Notification-Key", secret)).andExpect(status().isNoContent());
         String url = "/public/waitlist-offers/" + offer.id();
         mvc.perform(get(url).param("tenantSlug", slug).header("X-Offer-Token", offer.token()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.quantity").value(2))

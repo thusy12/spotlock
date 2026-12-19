@@ -204,6 +204,27 @@ Check `refunded` on the preview for payment completion.
 
 ## notification-service
 
+### Internal mail delivery
+
+Booking, order and notification services share `SPOTLOCK_NOTIFICATION_SECRET` (at least
+32 characters). The notification service supplies it in `X-Notification-Key`. The following
+routes are internal and are excluded from the public gateway.
+
+| Service | Method and route | Purpose |
+|---|---|---|
+| Booking | GET `/internal/notifications/{tenant}/sessions/{slot}` | Business name, colour, logo, activity, start and venue zone |
+| Booking | GET or POST `/internal/notifications/{tenant}/offers/{id}` | Read a pending offer or acknowledge delivery |
+| Order | GET or POST `/internal/confirmations/{tenant}/{order}` | Read pending confirmation details or acknowledge delivery |
+| Order | GET or POST `/internal/confirmations/{tenant}/{order}/{kind}` | Read or acknowledge `CANCELLATION` or `REFUND` separately |
+
+A pending lookup returns 204 if there is nothing to send. Each consumer checks the stored
+recipient and eligibility before delivery. For offers the browser link ends in
+`/{tenantSlug}/{offeringId}#offer={offerId}&token={token}`. The expiry and session start
+are displayed in the venue time zone. Acknowledgements follow SMTP acceptance. Kafka retries
+failed sends. A crash between SMTP acceptance and acknowledgement can duplicate a message.
+
+### Planned management APIs
+
 | Method | Path | Who | Purpose |
 |---|---|---|---|
 | GET | `/notifications` | STAFF+ | In-app notifications |
@@ -273,7 +294,9 @@ Signature verification alone does not establish whether a ticket is still valid 
 
 If a captured payment arrives late or booking reports expiry before conversion, the order service
 stores a refund request keyed by order and intent. The refund worker uses the same idempotency key
-on retries and checks pending refunds by ID. Only a confirmed successful refund sets `REFUNDED`.
+on retries and checks pending refunds by ID. A successful refund publishes `order.refunded` in
+the transaction that records completion. Late payments become `REFUNDED`. Cancelled orders
+keep the `CANCELLED` status. Pending or failed refund attempts do not publish a receipt event.
 
 ### Payment and ticket event flow
 
@@ -289,7 +312,7 @@ Replaying a payment must leave one confirmation, one capacity change and one tic
 | `hold.created` | holdId, slotId, quantity, seatIds[], expiresAt |
 | `hold.expired` | holdId, slotId, quantity, expiresAt |
 | `order.confirmed`, `order.failed`, `hold.converted`, `hold.released` (v1) | orderId, holdId, slotId, quantity |
-| `order.cancelled` (v1) | orderId, holdId, slotId, quantity |
+| `order.cancelled`, `order.refunded` (v1) | orderId, holdId, slotId, quantity |
 | `waitlist.offer-created` | offerId, entryId, slotId, offeringId, tenantSlug, quantity, email, expiresAt, token |
 | `ticket.checked-in` | ticketId, slotId, scannedAt, door, result |
 | `seat.state-changed` | slotId, seatId, state |

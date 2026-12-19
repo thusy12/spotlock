@@ -17,16 +17,17 @@ class MailpitSender implements EmailSender {
     }
 
     @Override
-    public void send(String recipient, String ticketUrl, String calendar) {
+    public void send(String recipient, Message content) {
         mail.send(message -> {
             var helper = new MimeMessageHelper(message, true, UTF_8.name());
             helper.setFrom("tickets@spotlock.test");
             helper.setTo(new InternetAddress(recipient, true));
-            helper.setSubject("Your Spotlock booking is confirmed");
-            helper.setText("Your booking is confirmed. Open your tickets within 24 hours:\r\n"
-                    + ticketUrl + "\r\n\r\nKeep this link private. Open booking.ics to add the session to your calendar.");
-            helper.addAttachment("booking.ics", new ByteArrayResource(calendar.getBytes(UTF_8)),
-                    "text/calendar; charset=UTF-8; method=PUBLISH");
+            helper.setSubject(content.subject());
+            helper.setText(content.plain(), content.html());
+            if (content.calendar() != null) {
+                helper.addAttachment("booking.ics", new ByteArrayResource(content.calendar().getBytes(UTF_8)),
+                        "text/calendar; charset=UTF-8; method=PUBLISH");
+            }
         });
     }
 }
