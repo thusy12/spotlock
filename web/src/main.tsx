@@ -13,6 +13,7 @@ import { offerLink } from './waitlist'
 import './index.css'
 
 const guestOnly = import.meta.env.VITE_GUEST_ONLY === 'true'
+const Scanner = lazy(() => import('./Scanner'))
 const OwnerConsole = lazy(() => import('./console'))
 const base = import.meta.env.VITE_GATEWAY_URL || 'http://127.0.0.1:8080'
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 15000 } } })
@@ -163,6 +164,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode><QueryClientProvider client={client}><BrowserRouter><Routes>
     {guestOnly ? <Route path="/console" element={<Link to="/">Return to the calendar</Link>} /> :
       <Route path="/console" element={<Suspense fallback={<p>Loading console...</p>}><OwnerConsole base={base} /></Suspense>} />}
+    {!guestOnly && <Route path="/scan" element={<Suspense fallback={<p>Opening scanner...</p>}><Scanner base={base} /></Suspense>} />}
     <Route path="/tickets/:orderId" element={<TicketPage base={base} link={emailLink} />} />
     <Route path="/:slug?/:id?" element={<Studio />} />
     <Route path="*" element={<Link to="/">Return to the calendar</Link>} />

@@ -1,0 +1,14 @@
+{
+  "id": "/scan",
+  "name": "Spotlock Ticket Scanner",
+  "short_name": "Spotlock",
+  "start_url": "/scan",
+  "scope": "/scan",
+  "display": "standalone",
+  "background_color": "#101a20",
+  "theme_color": "#101a20",
+  "icons": [
+    { "src": "/scan-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/scan-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
