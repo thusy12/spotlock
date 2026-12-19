@@ -47,6 +47,15 @@ public class OrderEvents {
         append(tenant, order, "order.failed");
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void checkedIn(UUID tenant, UUID ticket, UUID slot, Instant scannedAt, String door) {
+        var payload = java.util.Map.of("ticketId", ticket, "slotId", slot, "scannedAt", scannedAt,
+                "door", door, "result", "VALID");
+        var event = new EventEnvelope<>(UUID.randomUUID(), "ticket.checked-in", 1, Instant.now(),
+                tenant, ticket.toString(), payload);
+        save(event, "tickets", slot);
+    }
+
     private void append(UUID tenant, UUID order, String type) {
         var payload = jdbc.queryForObject("""
                 SELECT hold_id, slot_id,
@@ -59,9 +68,13 @@ public class OrderEvents {
         }
         var event = new EventEnvelope<>(UUID.randomUUID(), type, OrderConfirmed.VERSION,
                 Instant.now(), tenant, order.toString(), payload);
+        save(event, OrderConfirmed.TOPIC, order);
+    }
+
+    private void save(EventEnvelope<?> event, String topic, UUID key) {
         jdbc.update("""
                 INSERT INTO order_outbox (event_id, tenant_id, topic, message_key, body)
                 VALUES (?, ?, ?, ?, CAST(? AS jsonb))
-                """, event.eventId(), tenant, OrderConfirmed.TOPIC, order.toString(), json.writeValueAsString(event));
+                """, event.eventId(), event.tenantId(), topic, key.toString(), json.writeValueAsString(event));
     }
 }

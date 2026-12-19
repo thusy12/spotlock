@@ -163,9 +163,34 @@ While the hold is active, repeating the same checkout resumes the saved order an
 | GET | `/orders/{id}/cancel?choice=POLICY` | MANAGER+ | Review policy or full refund | WL-1, PAY-5 |
 | POST | `/orders/{id}/cancel?choice=POLICY` | MANAGER+ | Confirm the selected refund | WL-1, PAY-5, PRV-3 |
 | POST | `/orders/walk-in` | STAFF+ | Walk-in booking paid offline | RPT-5 |
-| POST | `/check-ins` | STAFF | Validate a scanned QR `{ payload, door, deviceId }` → result | TKT-3 |
+| POST | `/check-ins` | STAFF | Validate a scanned QR `{ slotId, payload, door, deviceId }` → result | TKT-3 |
 | GET | `/check-ins/manifest?slotId` | STAFF | Ticket list for offline scanning | TKT-4 |
 | GET | `/tickets/{id}.ics` | holder | Calendar file | API-3 |
+
+### Door check-in
+
+Both endpoints require a `spotlock-web` bearer token for an owner, manager or staff member.
+The service gets the business and operator from the verified token. Responses use `no-store`.
+Download `GET /check-ins/manifest?slotId={uuid}` for one session. Each row gives the ticket and
+order IDs, guest name, position, first use time and door, and a SHA-256 fingerprint of the signed
+QR string. The manifest omits raw ticket codes, signing keys and email addresses.
+
+Send `POST /check-ins` with a fresh UUID in `Idempotency-Key` per scan. Supply `slotId`, `door`,
+a device UUID in `deviceId`, and exactly one of the signed QR `payload` or a staff-selected
+`ticketId`. The latter supports manual lookup and offline sync. Optional `scannedAt` records
+the device time in UTC, capped at the server time.
+
+| Result | Meaning |
+|---|---|
+| `VALID` | First admission or a retry of the same successful scan |
+| `ALREADY_USED` | A different scan won. Display its door and use time |
+| `WRONG_EVENT` | A verified ticket belongs to another session |
+| `INVALID` | Unrecognized, tampered, cancelled or outside the staff member's business |
+
+The order service locks the ticket and writes one `ticket.checked-in` outbox event on first use.
+A retry reuses the same scan ID, device, operator and door. When two disconnected devices scan
+the same ticket, the first successful server transaction wins. The second device flags the
+conflict for review. Device time cannot displace a committed check-in.
 
 ### Customer cancellation
 

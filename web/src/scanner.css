@@ -1,0 +1,31 @@
+.scanner { min-height:100dvh; background:#101a20; color:#f7faf9; color-scheme:dark; }
+.scanner main { max-width:540px; padding:20px 18px 44px; margin:auto; display:grid; gap:14px; }
+.scanner main > * { min-width:0; overflow-wrap:anywhere; }
+.scanner h1 { font-size:30px; margin:0; line-height:1.14; }
+.scanner h2 { font-size:21px; line-height:1.2; }
+.scan-line { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.scan-line > :first-child { min-width:0; }
+.scanner a { color:#62e5c6; font-weight:600; }
+.scanner small,.scan-hint,.scan-info p { color:#abc1cc; font-size:13px; display:block; }
+.connect { background:#583b1e; color:#ffd195; font-size:13px; padding:6px 10px; border-radius:20px; }
+.connect[data-online=true] { background:#183f39; color:#74f3cc; }
+.scanner input,.scanner select,.scanner button { min-height:46px; margin:0; border-radius:10px; background:#1d3039;
+ color:#f7faf9; border:1px solid #405761; padding:10px 12px; font-size:15px; font-weight:500; }
+.scanner select,.scanner input { width:100%; max-width:none; }
+.scanner label { font-size:14px; display:grid; gap:5px; color:#c1d2d9; }
+.scanner button { flex-shrink:0; font-weight:650; }
+.scanner button:disabled { opacity:.55; }
+.scanner .scan-primary { background:#62e5c6; color:#102822; border:none; font-size:16px; }
+.scan-info { padding-top:10px; border-top:1px solid #36474f; }
+.scan-info strong { text-align:right; white-space:nowrap; color:#62e5c6; font-size:22px; }
+.viewfinder { aspect-ratio:1.65; border-radius:16px; overflow:hidden; position:relative; background:#060e12; }
+.viewfinder span { position:absolute; inset:12% auto; left:50%; transform:translateX(-50%); height:76%;
+ aspect-ratio:1; border:2px solid #62e5c6; border-radius:12px; box-shadow:0 0 0 500px #0005; pointer-events:none; }
+.lens-label { position:absolute; inset:0; display:grid; place-items:center; color:#abc1cc; }
+#scan-video,#scan-video video { height:100%; width:100%; object-fit:cover; }
+.scan-result,.scanner [role=alert] { border-radius:12px; padding:14px; background:#39464d; }
+.scan-result strong { font-size:21px; }
+.scan-result[data-result=VALID] { background:#075b49; }
+.scan-result[data-result=ALREADY_USED] { background:#8a2838; }
+.scan-result[data-result=WRONG_EVENT],.scanner [role=alert] { background:#64400b; }
+.scanner [role=alert] button { margin-top:10px; }

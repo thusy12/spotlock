@@ -74,6 +74,7 @@ function Dashboard({ base }: Readonly<{ base: string }>) {
         <button type="button" onClick={() => setFrom(shiftDate(report.data.from, 7))}>Next week</button>
       </>}
       {(!manage || report.error) && <button type="button" onClick={() => report.refetch()} disabled={report.isFetching}>Refresh</button>}
+      <Link className="console-link" to="/scan">Scan tickets</Link>
       <button type="button" onClick={() => auth.signoutRedirect()}>Sign out</button>
     </div>
     {report.isPending && <p role="status">Loading schedule?</p>}

@@ -53,6 +53,49 @@ listener signing secret on the order service before starting it. Use a
 [Stripe test card](https://docs.stripe.com/testing) on a paid class.
 Verify that tickets appear only after server confirmation and issuance.
 
+## Scan tickets at the door
+
+Run `npm.cmd ci` in `web` after pulling the new QR dependency. Use the production build for
+offline reloads. For a desktop check, run the following in the web directory.
+
+```powershell
+npm.cmd run build
+node node_modules/vite/bin/vite.js preview --host localhost --port 5173 --strictPort
+```
+
+Stop the development server on port 5173 first. Open [the scanner](http://localhost:5173/scan)
+or follow **Scan tickets** in the staff console. Sign in as staff, manager or owner. Choose a week
+and a session, tap **Download**, enter the door name and allow camera access. You can also search
+by guest name or booking reference and check in a single ticket manually.
+
+On a phone, use an HTTPS origin with a reachable HTTPS gateway and Keycloak. Set the build
+variables `VITE_GATEWAY_URL` and `VITE_OIDC_AUTHORITY`, allow the web origin in the gateway and
+Keycloak, and register the exact `/scan` login callback. Use the staff build. The guest-only demo
+does not expose staff APIs. Install from the browser menu or add to the home screen. Sign in and
+download a session **inside the installed app** while online.
+
+1. Wait for **Scanner saved for offline use** and check the last sync time and ticket count.
+2. Disconnect and scan a valid ticket. Look for **Welcome in** and one pending admission.
+3. Reload the same tab offline and scan again. **Already used** shows the original time and door.
+4. Reconnect and check that the pending count returns to zero. Use **Sync now** to retry.
+   If needed, sign back in with the same account. Review conflicts before switching sessions.
+5. Remove the downloaded list before handing over a shared device. The list contains guest names.
+   Never clear site storage while admissions are pending.
+
+To repeat the automated offline test, keep the preview running with the default local API and
+Keycloak URLs. In a second PowerShell window in `web`, run the following. This uses Edge with a
+simulated camera and API responses. It exercises the bundled ZXing fallback with a QR image.
+
+```powershell
+$env:SPOTLOCK_BROWSER = 'msedge'
+node node_modules/@playwright/test/cli.js test tests/scanner.spec.ts --output=target/scan-playwright
+```
+
+The browser caches the app and QR decoder. The staff list and queue are stored separately for each
+account and business on the device. Keep the signed-in tab open when working offline. New tickets
+and cancellations made elsewhere are invisible until sync. Unknown QR codes are rejected offline.
+The server resolves conflicts by first committed check-in, even if another device has an earlier clock.
+
 ## Test the waitlist locally
 
 Select **Full / Join waitlist** on a full session, enter an email and group size, and join.
