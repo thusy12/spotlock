@@ -38,10 +38,27 @@ class CancellationStore {
 
     @Transactional
     public Quote cancel(UUID tenant, UUID order, BigDecimal expected) {
+        return apply(tenant, order, expected, null);
+    }
+
+    enum RefundChoice { POLICY, FULL }
+    private record StaffAction(String actor, RefundChoice choice) {}
+
+    @Transactional
+    public Quote staffPreview(UUID tenant, UUID order, RefundChoice choice) {
+        return lock(tenant, order).staffQuote(Instant.now(), json, choice);
+    }
+
+    @Transactional
+    public Quote staffCancel(UUID tenant, UUID order, BigDecimal expected, String actor, RefundChoice choice) {
+        return apply(tenant, order, expected, new StaffAction(actor, choice));
+    }
+
+    private Quote apply(UUID tenant, UUID order, BigDecimal expected, StaffAction staff) {
         // A whole order can be cancelled only once, even across different request keys.
         var booking = lock(tenant, order);
         var now = Instant.now();
-        var quote = booking.quote(now, json);
+        var quote = staff == null ? booking.quote(now, json) : booking.staffQuote(now, json, staff.choice());
         if (quote.cancelled()) {
             return quote;
         }
@@ -60,6 +77,12 @@ class CancellationStore {
                 WHERE tenant_id = ? AND id = ?
                 """, now.atOffset(ZoneOffset.UTC), quote.refund(), tenant, order);
         payments.refundCancellation(tenant, order, booking.intent(), quote.refund(), quote.currency());
+        if (staff != null) {
+            jdbc.update("""
+                    INSERT INTO staff_cancellation_audit (tenant_id, order_id, actor, refund_choice, refund, currency)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """, tenant, order, staff.actor(), staff.choice().name(), quote.refund(), quote.currency());
+        }
         events.cancelled(tenant, order);
         return new Quote(quote.refund(), quote.currency(), true, false, null);
     }
@@ -97,6 +120,22 @@ class CancellationStore {
 
     private record Booking(String status, OffsetDateTime start, BigDecimal total, String currency,
                            String intent, String policy, BigDecimal previous, int quantity, boolean refunded) {
+        Quote staffQuote(Instant now, JsonMapper json, RefundChoice choice) {
+            if (previous != null) {
+                return quote(now, json);
+            }
+            if (!"CONFIRMED".equals(status)) {
+                throw unavailable();
+            }
+            if (choice == RefundChoice.FULL) {
+                return new Quote(total, currency, false, false, null);
+            }
+            if (start != null && !start.toInstant().isAfter(now)) {
+                return new Quote(BigDecimal.ZERO, currency, false, false, null);
+            }
+            return quote(now, json);
+        }
+
         Quote quote(Instant now, JsonMapper json) {
             if (previous != null) {
                 return new Quote(previous, currency, true, refunded, null);

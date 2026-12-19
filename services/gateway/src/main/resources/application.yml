@@ -36,7 +36,7 @@ spring:
             - id: order-checkout
               uri: ${SPOTLOCK_ORDER_URL:http://localhost:8083}
               predicates:
-                - Path=/public/orders,/public/orders/{id}/cancel,/webhooks/stripe,/orders/{id}/resend
+                - Path=/public/orders,/public/orders/{id}/cancel,/webhooks/stripe,/orders/{id}/resend,/orders/{id}/cancel
                 - Method=POST
               filters:
                 - name: RequestRateLimiter
@@ -48,7 +48,7 @@ spring:
             - id: guest-tickets
               uri: ${SPOTLOCK_ORDER_URL:http://localhost:8083}
               predicates:
-                - Path=/public/orders/{id},/public/orders/{id}/cancel,/orders
+                - Path=/public/orders/{id},/public/orders/{id}/cancel,/orders,/orders/{id}/cancel
                 - Method=GET
               filters:
                 - name: RequestRateLimiter

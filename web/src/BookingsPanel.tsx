@@ -1,10 +1,49 @@
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { SlotReport } from './booking'
-import { loadBookings, resend } from './bookings'
+import { loadBookings, resend, staffCancellation, type RefundChoice, type Booking } from './bookings'
 import { money } from './orders'
 
 type Props = { report: SlotReport; base: string; token: string; account: string }
+
+function CancelBooking({ row, base, token, account }: Readonly<Omit<Props, 'report'> & { row: Booking }>) {
+  const [choice, setChoice] = useState<RefundChoice | null>(null)
+  const client = useQueryClient()
+  const preview = useQuery({
+    queryKey: ['staff-cancellation', account, row.id, choice],
+    queryFn: () => staffCancellation(base, token, row.id, choice!),
+    enabled: choice !== null, retry: false, gcTime: 0, refetchOnWindowFocus: false,
+  })
+  const cancel = useMutation({
+    mutationFn: (amount: number) => staffCancellation(base, token, row.id, choice!, amount),
+    retry: false,
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['orders', account] })
+      void client.invalidateQueries({ queryKey: ['schedule', account] })
+    },
+  })
+  if (!choice) return <button type="button" onClick={() => setChoice('POLICY')}>Cancel booking</button>
+  if (cancel.isSuccess || preview.data?.cancelled) return <p role="status">Booking cancelled.</p>
+  const quote = preview.data
+  const error = cancel.error ?? preview.error
+  return <div className="cancel-review">
+    <strong>Cancel all {row.quantity} spots?</strong>
+    {row.total > 0 && <select aria-label="Refund amount" value={choice} disabled={cancel.isPending}
+      onChange={e => { cancel.reset(); setChoice(e.target.value as RefundChoice) }}>
+      <option value="POLICY">Apply cancellation policy</option>
+      <option value="FULL">Full refund</option>
+    </select>}
+    {preview.isPending && <p role="status">Checking refund...</p>}
+    {error && <p role="alert">{error.message}</p>}
+    {quote && !error && <>
+      <p>Refund {money(quote.refund, quote.currency)}. All tickets will be invalidated.</p>
+      <button type="button" disabled={cancel.isPending || preview.isFetching}
+        onClick={() => cancel.mutate(quote.refund)}>Confirm cancellation</button>
+    </>}
+    <button type="button" disabled={cancel.isPending}
+      onClick={() => { cancel.reset(); setChoice(null) }}>Keep booking</button>
+  </div>
+}
 
 export function BookingsPanel({ report, base, token, account }: Readonly<Props>) {
   const [filter, setFilter] = useState('')
@@ -49,7 +88,7 @@ export function BookingsPanel({ report, base, token, account }: Readonly<Props>)
       <div className="console-tools">
         <button type="button" disabled={send.isPending || !row.resendable}
           onClick={() => send.mutate(row.id)}>Resend confirmation</button>
-        <button type="button" disabled>Cancel (coming soon)</button>
+        {row.status === 'CONFIRMED' && <CancelBooking row={row} base={base} token={token} account={account} />}
       </div>
     </article>)}
   </section>

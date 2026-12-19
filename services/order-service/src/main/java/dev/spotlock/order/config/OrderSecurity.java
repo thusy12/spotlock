@@ -22,7 +22,7 @@ class OrderSecurity {
                         .requestMatchers(HttpMethod.POST, "/public/orders", "/public/orders/{id}/cancel", "/webhooks/stripe").permitAll()
                         .requestMatchers(HttpMethod.GET, "/public/orders/{id}", "/public/orders/{id}/cancel").permitAll()
                         .requestMatchers("/internal/confirmations/{tenant}/{order}").permitAll()
-                        .requestMatchers("/orders", "/orders/{id}/resend").authenticated()
+                        .requestMatchers("/orders", "/orders/{id}/resend", "/orders/{id}/cancel").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(Customizer.withDefaults()))
                 .build();

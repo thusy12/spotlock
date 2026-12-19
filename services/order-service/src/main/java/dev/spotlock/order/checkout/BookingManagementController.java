@@ -51,10 +51,21 @@ class BookingManagementController {
     }
 
     static UUID tenant(Jwt jwt) {
+        return tenant(jwt, Set.of("OWNER", "MANAGER", "STAFF"));
+    }
+
+    static UUID managerTenant(Jwt jwt) {
+        if (jwt.getSubject() == null || jwt.getSubject().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+        return tenant(jwt, Set.of("OWNER", "MANAGER"));
+    }
+
+    private static UUID tenant(Jwt jwt, Set<String> allowed) {
         if ("spotlock-web".equals(jwt.getClaims().get("azp"))
                 && jwt.getClaims().get("realm_access") instanceof Map<?, ?> access
                 && access.get("roles") instanceof Collection<?> roles
-                && roles.stream().anyMatch(Set.of("OWNER", "MANAGER", "STAFF")::contains)
+                && roles.stream().anyMatch(allowed::contains)
                 && jwt.getClaims().get("tenant_id") instanceof String value
                 && value.matches("(?i)[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}")) {
             return UUID.fromString(value);
