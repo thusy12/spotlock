@@ -102,7 +102,7 @@ models inside services; separate analytics service when needed).
 ### 6.3 Cancellation and waitlist refill
 
 `order.cancelled` → booking-service frees capacity → if waitlist exists, creates offers for top entries
-(optionally ML-ranked suggestion applied by manager) → `waitlist.offer.created` → notification-service emails →
+(optionally ML-ranked suggestion applied by manager) → `waitlist.offer-created` → notification-service emails →
 customer accepts within 2 h → hold created → normal checkout. Unanswered → next entry.
 
 ### 6.4 Flash sale

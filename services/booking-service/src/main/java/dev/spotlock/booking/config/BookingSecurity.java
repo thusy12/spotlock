@@ -37,7 +37,9 @@ public class BookingSecurity {
                         .requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs.yaml").permitAll()
                         .requestMatchers(HttpMethod.GET, "/public/{tenantSlug}/offerings",
                                 "/public/{tenantSlug}/offerings/{id}/availability").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/public/{tenantSlug}/holds").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/public/{tenantSlug}/holds", "/public/{tenantSlug}/waitlist",
+                                "/public/waitlist-offers/{id}/accept").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/public/waitlist-offers/{id}").permitAll()
                         .requestMatchers(HttpMethod.GET, "/internal/holds/{id}").hasAuthority("CHECKOUT_HOLD_READ")
                         .requestMatchers("/tenant", "/tenant/**", "/tenants").hasRole("OWNER")
                         .requestMatchers(HttpMethod.GET, "/slots", "/slots/**").hasAnyRole("OWNER", "MANAGER", "STAFF")

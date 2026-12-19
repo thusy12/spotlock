@@ -18,8 +18,10 @@ import dev.spotlock.events.OrderConfirmed;
 public class HoldLifecycle {
     private final JdbcTemplate jdbc;
     private final OutboxWriter outbox;
+    private final WaitlistStore waitlist;
 
-    HoldLifecycle(JdbcTemplate jdbc, OutboxWriter outbox) {
+    HoldLifecycle(JdbcTemplate jdbc, OutboxWriter outbox, WaitlistStore waitlist) {
+        this.waitlist = waitlist;
         this.jdbc = jdbc;
         this.outbox = outbox;
     }
@@ -60,6 +62,7 @@ public class HoldLifecycle {
                 """, order.quantity(), tenant, order.slotId(), order.quantity()) != 1) {
             throw new IllegalStateException("Slot capacity disagrees with the converted hold");
         }
+        waitlist.offerAvailable(tenant, order.slotId());
         return true;
     }
 
@@ -118,6 +121,9 @@ public class HoldLifecycle {
                 WHERE tenant_id = ? AND id = ? AND held >= ?
                 """, quantity, sold, tenant, slot, quantity) != 1) {
             throw new IllegalStateException("Slot capacity disagrees with the active hold");
+        }
+        if (sold == 0) {
+            waitlist.offerAvailable(tenant, slot);
         }
     }
 

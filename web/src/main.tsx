@@ -8,6 +8,8 @@ import type { Availability, Offering } from './availability'
 import { HoldSummary, ReserveControls, useReservation, type Picker } from './reservation'
 import { Checkout, TicketPage } from './checkout'
 import { emailTicket } from './orders'
+import { JoinWaitlist, OfferPanel } from './WaitlistPanel'
+import { offerLink } from './waitlist'
 import './index.css'
 
 const guestOnly = import.meta.env.VITE_GUEST_ONLY === 'true'
@@ -61,13 +63,13 @@ function Agenda({ data, picker }: Readonly<{ data: Availability; picker: Picker 
     <div aria-live="polite">
       <div className="day"><strong>{active}</strong><span>{data.timeZone.replaceAll('_', ' ')}</span></div>
       <ul>{groups.get(active)!.map(slot => <li key={slot.slotId}>
-        <button type="button" className="slot-choice" disabled={picker.pending || slot.remainingCapacity === 0}
+        <button type="button" className="slot-choice" disabled={picker.pending}
           aria-pressed={picker.selection?.slot.slotId === slot.slotId}
           onClick={() => picker.select({ slot, date: active, time: clock.format(new Date(slot.startsAt)), timeZone: data.timeZone })}>
           <span><time dateTime={slot.startsAt}>{clock.format(new Date(slot.startsAt))}</time>
             <span className="end"> – {clock.format(new Date(slot.endsAt))}</span></span>
           <span className={'badge ' + (slot.remainingCapacity === 0 ? 'full' : slot.remainingCapacity <= 3 ? 'few' : '')}>
-            {capacityLabel(slot.remainingCapacity)}
+            {slot.remainingCapacity === 0 ? 'Full / Join waitlist' : capacityLabel(slot.remainingCapacity)}
           </span>
         </button>
       </li>)}</ul>
@@ -77,6 +79,7 @@ function Agenda({ data, picker }: Readonly<{ data: Availability; picker: Picker 
 
 function Schedule({ slug, activity }: { slug: string; activity: Offering }) {
   const picker = useReservation(base, slug, activity.id)
+  const [offer, setOffer] = useState(invitation?.path === '/' + slug + '/' + activity.id ? invitation : null)
   const query = useQuery({
     queryKey: ['availability', slug, activity.id],
     queryFn: ({ signal }) => getJson<Availability>(availabilityUrl(base, slug, activity.id, new Date()), signal),
@@ -90,7 +93,8 @@ function Schedule({ slug, activity }: { slug: string; activity: Offering }) {
       </button>
     </div>
     <p className="subtitle">{activity.description}</p>
-    {picker.reservation
+    {offer && <OfferPanel base={base} slug={slug} picker={picker} link={offer} dismiss={() => setOffer(null)} />}
+    {!offer && (picker.reservation
       ? <>
         <HoldSummary reservation={picker.reservation} expire={picker.expire} />
         <Checkout base={base} slug={slug} activity={activity} reservation={picker.reservation} />
@@ -99,9 +103,11 @@ function Schedule({ slug, activity }: { slug: string; activity: Offering }) {
         {query.isPending && <p role="status">Loading times…</p>}
         {query.isError && <Problem error={query.error} retry={query.refetch} />}
         {query.data && <Agenda data={query.data} picker={picker} />}
-        <ReserveControls picker={picker} capacity={query.data?.slots.find(
-          slot => slot.slotId === picker.selection?.slot.slotId)?.remainingCapacity ?? 0} />
-      </>}
+        {picker.selection?.slot.remainingCapacity === 0
+          ? <JoinWaitlist key={picker.selection.slot.slotId} base={base} slug={slug} picker={picker} />
+          : <ReserveControls picker={picker} capacity={query.data?.slots.find(
+              slot => slot.slotId === picker.selection?.slot.slotId)?.remainingCapacity ?? 0} />}
+      </>)}
   </CardContent></Card>
 }
 
@@ -146,6 +152,8 @@ function Studio() {
   </>
 }
 
+const invitation = offerLink(location.pathname, location.hash)
+if (invitation) history.replaceState(history.state, '', location.pathname)
 const emailLink = emailTicket(location.pathname, location.hash)
 if (location.pathname.startsWith('/tickets/') && (location.search || location.hash)) {
   history.replaceState(history.state, '', location.pathname)

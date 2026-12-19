@@ -24,10 +24,11 @@ class GatewaySecurity {
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .cors(spec -> spec.configurationSource(cors))
                 .authorizeExchange(routes -> routes
-                        .pathMatchers(HttpMethod.GET, "/public/orders/*", "/public/orders/*/cancel", "/public/*/offerings", "/public/*/offerings/*/availability",
+                        .pathMatchers(HttpMethod.GET, "/public/waitlist-offers/*", "/public/orders/*", "/public/orders/*/cancel", "/public/*/offerings", "/public/*/offerings/*/availability",
                                 "/booking/v3/api-docs", "/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml",
                                 "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
-                        .pathMatchers(HttpMethod.POST, "/public/*/holds", "/public/orders", "/public/orders/*/cancel", "/webhooks/stripe").permitAll()
+                        .pathMatchers(HttpMethod.POST, "/public/*/waitlist", "/public/waitlist-offers/*/accept",
+                                "/public/*/holds", "/public/orders", "/public/orders/*/cancel", "/webhooks/stripe").permitAll()
                         .pathMatchers("/orders", "/orders/*/resend", "/orders/*/cancel", "/tenant", "/tenants", "/venues", "/venues/**", "/offerings",
                                 "/offerings/**", "/slots", "/slots/**").authenticated()
                         .anyExchange().denyAll())
@@ -41,7 +42,7 @@ class GatewaySecurity {
         var cors = new CorsConfiguration();
         cors.setAllowedOrigins(Arrays.stream(origins.split(",")).map(String::trim).filter(value -> !value.isEmpty()).toList());
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key", "X-Correlation-Id", "X-Order-Token"));
+        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Idempotency-Key", "X-Correlation-Id", "X-Order-Token", "X-Offer-Token"));
         cors.setExposedHeaders(List.of("Location", "X-Order-Token", "X-Correlation-Id", "X-RateLimit-Remaining"));
         cors.setMaxAge(3600L);
         var source = new UrlBasedCorsConfigurationSource();

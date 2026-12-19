@@ -41,16 +41,20 @@ export function useReservation(base: string, slug: string, offering: string) {
   const previous = useRef<Attempt | undefined>(undefined)
   const refresh = () => client.invalidateQueries({ queryKey: ['availability', slug, offering] })
 
+  function startHold(hold: Hold, choice: Selection) {
+    const saved = { hold, selection: choice }
+    save(storageKey, saved)
+    setReservation(saved)
+    setSelection(null)
+    previous.current = undefined
+    void refresh()
+  }
+
   const mutation = useMutation({
     mutationFn: ({ attempt }: { attempt: Attempt; choice: Selection }) => createHold(base, slug, attempt),
     retry: false,
     onSuccess(hold, { choice }) {
-      const saved = { hold, selection: choice }
-      save(storageKey, saved)
-      setReservation(saved)
-      setSelection(null)
-      previous.current = undefined
-      void refresh()
+      startHold(hold, choice)
     },
     onError(error) {
       if (error instanceof HoldConflict) {
@@ -83,7 +87,7 @@ export function useReservation(base: string, slug: string, offering: string) {
     void refresh()
   }
 
-  return { reservation, expired, selection, select, quantity, setQuantity, reserve, expire,
+  return { reservation, startHold, expired, selection, select, quantity, setQuantity, reserve, expire,
     pending: mutation.isPending, error: mutation.error }
 }
 

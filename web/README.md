@@ -53,6 +53,31 @@ listener signing secret on the order service before starting it. Use a
 [Stripe test card](https://docs.stripe.com/testing) on a paid class.
 Verify that tickets appear only after server confirmation and issuance.
 
+## Test the waitlist locally
+
+Select **Full / Join waitlist** on a full session, enter an email and group size, and join.
+Release capacity by cancelling a test booking or letting a hold expire. Booking publishes
+an invitation through its transactional outbox. Email delivery is a separate Day 37 task.
+
+For local test data only, use PowerShell from the repository root to find the latest invitation.
+The output contains a private link. Keep it out of screenshots and shared logs.
+
+```powershell
+@'
+SELECT 'http://localhost:5173/' || (p->>'tenantSlug') || '/' || (p->>'offeringId')
+    || '#offer=' || (p->>'offerId') || '&token=' || (p->>'token')
+FROM (SELECT body->'payload' AS p FROM booking_outbox
+      WHERE body->>'type' = 'waitlist.offer-created' AND body->'payload'->>'email' = 'guest@example.com'
+      ORDER BY id DESC LIMIT 1) AS invitation;
+'@ | docker compose --env-file .env -f infra/docker-compose.yml --profile infra exec -T postgres psql -At -U spotlock -d spotlock_booking
+```
+
+Replace `guest@example.com` with the test email in lowercase. Open the link to review the
+session and time left. Only **Accept and continue to checkout** creates a hold. Reloading
+after acceptance restores that hold in the same tab. To test expiry, join twice with different
+addresses and enough demand to fill the released spots. Leave the first offer unanswered
+and check for the second address after expiry.
+
 ## Cancel a guest booking
 
 Use a new local Studio Tour booking for this test. Open its ticket link from Mailpit
