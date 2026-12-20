@@ -87,7 +87,7 @@ class CheckInStore {
                 WHERE tenant_id = ? AND id = ? AND status = 'VALID' RETURNING used_at
                 """, OffsetDateTime.class, scan.scannedAt() == null ? null : scan.scannedAt().atOffset(ZoneOffset.UTC),
                 door, scan.deviceId(), actor, key, tenant, id);
-        events.checkedIn(tenant, id, ticket.slot(), used.toInstant(), door);
+        events.checkedIn(tenant, ticket.order(), id, ticket.slot(), used.toInstant(), door);
         return ticket.result("VALID", id, used.toInstant(), door);
     }
 

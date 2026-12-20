@@ -141,6 +141,7 @@ class CheckInIT {
         assertThat(jdbc.queryForObject("""
                 SELECT count(*) FROM order_outbox WHERE tenant_id = ? AND message_key = ?
                     AND topic = 'tickets' AND body->>'type' = 'ticket.checked-in'
-                """, Integer.class, tenant, slot.toString())).isOne();
+                    AND body->'payload'->>'orderId' = ?
+                """, Integer.class, tenant, slot.toString(), order.toString())).isOne();
     }
 }

@@ -9,7 +9,9 @@ try {
     $options = @('-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=15','-o','ServerAliveInterval=20')
     ssh -n @options $SshTarget 'umask 077 && mkdir -p spotlock-demo/infra/keycloak'
     if ($LASTEXITCODE) { throw 'Check the VM address and SSH host key.' }
-    $jars = Get-ChildItem services/*/target/*.jar
+    $jars = Get-ChildItem services/*/target/*.jar | Where-Object {
+        $_.Directory.Parent.Name -in @('booking-service','order-service','notification-service','gateway')
+    }
     if ($jars.Count -ne 4) { throw 'Run Maven clean verify first.' }
     foreach ($jar in $jars) {
         $service = $jar.Directory.Parent.Name
