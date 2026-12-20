@@ -1,4 +1,15 @@
+server:
+  port: ${AI_PORT:8085}
+
 spring:
+  mvc:
+    problemdetails:
+      enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${SPOTLOCK_ISSUER_URI:http://localhost:8081/realms/spotlock}
   application:
     name: ai-service
   datasource:

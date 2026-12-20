@@ -103,3 +103,54 @@ for (const keep of [true, false]) {
     expect(action).toBe(url + (keep ? '/attendance' : '/cancel'))
   })
 }
+
+test('owner reviews a no-show estimate without changing a booking', async ({ page }) => {
+  const sample = JSON.parse(process.env.SPOTLOCK_RISK_SAMPLE || 'null') ?? {
+    orderId: id, auditId: randomUUID(), trainingSource: 'SYNTHETIC', probability: 0.0878,
+    reasons: ['Booking lead time lowers the estimate compared with 14 days.',
+      'Checkout time lowers the estimate compared with 4 minutes.'],
+  }
+  await page.addInitScript(() => {
+    sessionStorage.setItem('oidc.user:http://localhost:8081/realms/spotlock:spotlock-web', JSON.stringify({
+      access_token: 'owner', token_type: 'Bearer', profile: { sub: 'owner' }, expires_at: Date.now() / 1000 + 3600,
+    }))
+  })
+  const today = new Date().toISOString().slice(0, 10)
+  const slot = { id: slotId, name: 'Pottery', capacity: 10, sold: 1, held: 0, startsAt, endsAt: startsAt, status: 'OPEN' }
+  let reads = 0
+  const writes: string[] = []
+  await page.route('http://127.0.0.1:8080/**', route => {
+    const req = route.request()
+    if (req.method() === 'OPTIONS') return route.fallback()
+    const url = new URL(req.url())
+    expect(req.headers()['authorization']).toBe('Bearer owner')
+    if (req.method() === 'POST') writes.push(url.pathname)
+    if (url.pathname === '/slots') return route.fulfill({ json: { business: 'Studio', timeZone: 'UTC',
+      slug: 'studio', today, from: today, to: today, slots: [slot] } })
+    if (url.pathname === '/orders') return route.fulfill({ json: [{ id: sample.orderId, slotId, startsAt,
+      name: 'Alex', email: 'alex@example.org', status: 'CONFIRMED', quantity: 1, total: 10, currency: 'USD' }] })
+    if (url.pathname === '/predictions/no-show') {
+      expect(url.searchParams.get('slotId')).toBe(slotId)
+      expect(url.searchParams.get('orderId')).toBe(sample.orderId)
+      reads++
+      return route.fulfill({ json: [sample] })
+    }
+    if (url.pathname === '/predictions/' + sample.auditId + '/decision') {
+      expect(req.headers()['idempotency-key']).toBeTruthy()
+      expect(url.searchParams.get('decision')).toBe('USEFUL')
+      return route.fulfill({ status: 204 })
+    }
+    return route.abort()
+  })
+  await page.goto(web + '/console')
+  await page.getByRole('button', { name: 'Bookings', exact: true }).click()
+  await page.getByText('Show no-show risk').click()
+  await expect(page.getByText('No-show risk ' + Math.round(sample.probability * 100) + '%')).toBeVisible()
+  await expect(page.getByText('Demo estimate from synthetic bookings.')).toBeVisible()
+  for (const reason of sample.reasons) await expect(page.getByText(reason)).toBeVisible()
+  await expect(page.getByText('Audit ID ' + sample.auditId)).toBeVisible()
+  await page.getByText('Useful', { exact: true }).click()
+  await expect(page.getByText('Marked useful')).toBeVisible()
+  expect(reads).toBe(1)
+  expect(writes).toEqual(['/predictions/' + sample.auditId + '/decision'])
+})

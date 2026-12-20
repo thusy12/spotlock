@@ -1,0 +1,105 @@
+package dev.spotlock.ai;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+
+import dev.spotlock.ai.application.port.out.PredictionPort.Features;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
+
+@Service
+class PredictionService {
+    private final JdbcTemplate jdbc;
+    private final RiskModels models;
+    private final JsonMapper json;
+
+    PredictionService(JdbcTemplate jdbc, RiskModels models, JsonMapper json) {
+        this.jdbc = jdbc;
+        this.models = models;
+        this.json = json;
+    }
+
+    record Risk(UUID auditId, UUID orderId, double probability, List<String> reasons,
+                String modelVersion, String trainingSource) {}
+    private record Booking(UUID order, Features inputs) {}
+    enum Decision { USEFUL, DISMISSED }
+
+    @Transactional
+    public List<Risk> predict(UUID tenant, String actor, UUID slot, UUID order) {
+        scope(tenant);
+        var bookings = jdbc.query("""
+                SELECT order_id, quantity, checkout_seconds, lead_seconds FROM booking_features
+                WHERE tenant_id = ? AND slot_id = ? AND (CAST(? AS uuid) IS NULL OR order_id = ?)
+                  AND converted AND NOT cancelled AND NOT failed AND checked_in = 0
+                  AND starts_at > statement_timestamp() AND checkout_seconds >= 0 AND lead_seconds >= 0
+                ORDER BY order_id
+                """, (row, i) -> new Booking(row.getObject(1, UUID.class), new Features(row.getInt(2),
+                Duration.ofSeconds(row.getLong(3)), Duration.ofSeconds(row.getLong(4)))), tenant, slot, order, order);
+        if (bookings.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No eligible bookings");
+        }
+        var trained = models.forTenant(tenant);
+        return bookings.stream().map(booking -> {
+            var prediction = trained.model().noShow(tenant, booking.inputs());
+            var id = UUID.randomUUID();
+            jdbc.update("""
+                    INSERT INTO prediction_audit (tenant_id, id, order_id, slot_id, requested_by, model,
+                        model_version, training_source, input_hash, probability, reasons)
+                    VALUES (?, ?, ?, ?, ?, 'NO_SHOW', ?, ?, ?, ?, CAST(? AS jsonb))
+                    """, tenant, id, booking.order(), slot, actor, prediction.modelVersion(), trained.source(),
+                    hash(booking.inputs()), prediction.probability(), json.writeValueAsString(prediction.reasons()));
+            return new Risk(id, booking.order(), prediction.probability(), prediction.reasons(),
+                    prediction.modelVersion(), trained.source());
+        }).toList();
+    }
+
+    @Transactional
+    public void decide(UUID tenant, String actor, UUID id, UUID key, Decision decision) {
+        scope(tenant);
+        var result = jdbc.query("""
+                SELECT decision, decision_key FROM prediction_audit
+                WHERE tenant_id = ? AND id = ? AND requested_by = ? FOR UPDATE
+                """, (row, i) -> new Review(row.getString(1), row.getObject(2, UUID.class)),
+                tenant, id, actor).stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (result.decision() != null) {
+            if (key.equals(result.key()) && decision.name().equals(result.decision())) {
+                return;
+            }
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        try {
+            jdbc.update("""
+                    UPDATE prediction_audit SET decision = ?, decision_key = ?, decided_at = clock_timestamp()
+                    WHERE tenant_id = ? AND id = ? AND requested_by = ?
+                    """, decision.name(), key, tenant, id, actor);
+        } catch (org.springframework.dao.DuplicateKeyException reused) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+    }
+
+    private record Review(String decision, UUID key) {}
+
+    private void scope(UUID tenant) {
+        jdbc.execute("SET LOCAL ROLE spotlock_ai_runtime");
+        jdbc.queryForObject("SELECT set_config('spotlock.tenant_id', ?, true)", String.class, tenant.toString());
+    }
+
+    private static String hash(Features features) {
+        var values = features.quantity() + "|" + features.checkoutTime().toSeconds() + "|" + features.leadTime().toSeconds();
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(values.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException unavailable) {
+            throw new IllegalStateException(unavailable);
+        }
+    }
+}
