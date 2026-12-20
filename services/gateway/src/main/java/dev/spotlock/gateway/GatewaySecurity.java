@@ -28,8 +28,8 @@ class GatewaySecurity {
                                 "/booking/v3/api-docs", "/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml",
                                 "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
                         .pathMatchers(HttpMethod.POST, "/public/*/waitlist", "/public/waitlist-offers/*/accept",
-                                "/public/*/holds", "/public/orders", "/public/orders/*/cancel", "/webhooks/stripe").permitAll()
-                        .pathMatchers("/check-ins", "/check-ins/manifest", "/orders", "/orders/*/resend", "/orders/*/cancel", "/tenant", "/tenants", "/venues", "/venues/**", "/offerings",
+                                "/public/*/holds", "/public/orders", "/public/orders/*/cancel", "/public/orders/*/attendance", "/webhooks/stripe").permitAll()
+                        .pathMatchers("/check-ins", "/check-ins/manifest", "/orders", "/orders/walk-in", "/orders/*/remind", "/orders/*/resend", "/orders/*/cancel", "/tenant", "/tenants", "/venues", "/venues/**", "/offerings",
                                 "/offerings/**", "/slots", "/slots/**").authenticated()
                         .anyExchange().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(Customizer.withDefaults()))

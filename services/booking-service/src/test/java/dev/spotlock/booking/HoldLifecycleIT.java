@@ -203,6 +203,28 @@ class HoldLifecycleIT {
     }
 
     @Test
+    void cancelledSaleIsRefilledExactlyOnceByWaitlistedGuest() throws Exception {
+        String slug = "test-" + tenant;
+        holds.reserve(slug, slot, 2, "other");
+        assertThat(lifecycle.convert(UUID.randomUUID(), tenant, order)).isTrue();
+        waitlist.join(slug, slot, 2, "next@example.com", "next");
+        var cancellation = json.writeValueAsString(new EventEnvelope<>(UUID.randomUUID(), "order.cancelled",
+                1, Instant.now(), tenant, order.orderId().toString(), order));
+        race(() -> listener.receive(cancellation));
+        assertCapacity("RELEASED", 4, 0);
+        var offer = invitation("next@example.com");
+        var accepted = waitlist.accept(slug, offer.id(), offer.token());
+        var replacement = new OrderConfirmed(UUID.randomUUID(), accepted.holdId(), slot, 2);
+        var confirmation = json.writeValueAsString(new EventEnvelope<>(UUID.randomUUID(), OrderConfirmed.TYPE,
+                1, Instant.now(), tenant, replacement.orderId().toString(), replacement));
+        race(() -> listener.receive(confirmation));
+        listener.receive(cancellation);
+        assertCapacity("RELEASED", 2, 2);
+        assertThat(jdbc.queryForObject("SELECT status FROM booking_hold WHERE tenant_id = ? AND id = ?",
+                String.class, tenant, accepted.holdId())).isEqualTo("CONVERTED");
+    }
+
+    @Test
     void expiredOfferPassesToNextEligibleGroupWithoutOverselling() throws Exception {
         String slug = "test-" + tenant;
         assertThatThrownBy(() -> waitlist.join(slug, slot, 1, "early@example.com", "early")).hasMessageContaining("409");

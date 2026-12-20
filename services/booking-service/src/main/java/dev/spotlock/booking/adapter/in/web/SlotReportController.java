@@ -37,8 +37,8 @@ public class SlotReportController {
         var tenant = TenantContext.from(jwt).orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN)).tenantId();
         jdbc.execute("SET LOCAL ROLE spotlock_booking_runtime");
         jdbc.queryForObject("SELECT set_config('spotlock.tenant_id', ?, true)", String.class, tenant.toString());
-        var business = jdbc.query("SELECT name, time_zone FROM tenant WHERE id = ?",
-                (row, index) -> new Business(row.getString(1), ZoneId.of(row.getString(2))), tenant)
+        var business = jdbc.query("SELECT name, time_zone, slug FROM tenant WHERE id = ?",
+                (row, index) -> new Business(row.getString(1), ZoneId.of(row.getString(2)), row.getString(3)), tenant)
                 .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var today = LocalDate.now(business.zone());
         var start = from == null ? today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) : from;
@@ -60,11 +60,11 @@ public class SlotReportController {
                 row.getInt("sold"), row.getInt("held"), row.getString("status")),
                 tenant, start.atStartOfDay(business.zone()).toOffsetDateTime(),
                 end.atStartOfDay(business.zone()).toOffsetDateTime(), offeringId, offeringId);
-        return new SlotReport(business.name(), business.zone().getId(), today, start, end, slots);
+        return new SlotReport(business.name(), business.slug(), business.zone().getId(), today, start, end, slots);
     }
 
-    private record Business(String name, ZoneId zone) {}
-    public record SlotReport(String business, String timeZone, LocalDate today, LocalDate from,
+    private record Business(String name, ZoneId zone, String slug) {}
+    public record SlotReport(String business, String slug, String timeZone, LocalDate today, LocalDate from,
                              LocalDate to, List<ReportSlot> slots) {}
     public record ReportSlot(UUID id, UUID offeringId, String name, String type, Instant startsAt,
                              Instant endsAt, int capacity, int sold, int held, String status) {}

@@ -6,7 +6,7 @@ import { loadStripe } from '@stripe/stripe-js/pure'
 import { QRCodeSVG } from 'qrcode.react'
 import type { Offering } from './availability'
 import { forgetHold, type Reservation } from './reservation'
-import { cancellation, checkout, money, receipt, ticketState, type Customer, type Receipt } from './orders'
+import { attend, cancellation, checkout, money, receipt, ticketState, type Customer, type Receipt } from './orders'
 
 const key = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY?.trim()
 const configured = key?.startsWith('pk_test_')
@@ -160,7 +160,14 @@ type CancellationProps = { base: string; order: Receipt; token: string }
 
 function CancelBooking({ base, order, token }: Readonly<CancellationProps>) {
   const client = useQueryClient()
-  const [review, setReview] = useState(false)
+  const [review, setReview] = useState(Boolean(order.awaitingReply))
+  const attendance = useMutation({
+    mutationFn: () => attend(base, order.id, token),
+    onSuccess: () => {
+      setReview(false)
+      void client.invalidateQueries({ queryKey: ['receipt', order.id] })
+    },
+  })
   const cancelled = order.status === 'CANCELLED'
   const key = ['cancellation', order.id]
   const preview = useQuery({
@@ -173,7 +180,7 @@ function CancelBooking({ base, order, token }: Readonly<CancellationProps>) {
       return result
     },
     refetchInterval: state => state.state.data?.cancelled && !state.state.data.refunded
-      && state.state.data.refund > 0 ? 15000 : false,
+      && !order.offlineMethod && state.state.data.refund > 0 ? 15000 : false,
   })
   const confirm = useMutation({
     mutationFn: (amount: number) => cancellation(base, order.id, token, amount),
@@ -184,11 +191,13 @@ function CancelBooking({ base, order, token }: Readonly<CancellationProps>) {
       void client.invalidateQueries({ queryKey: ['availability'] })
     },
   })
-  if (!review && !cancelled) return <button type="button" className="review-cancel"
-    onClick={() => setReview(true)}>Review cancellation</button>
+  if (!review && !cancelled) return <>
+    {(order.attending || attendance.isSuccess) && <p role="status">Attendance confirmed.</p>}
+    <button type="button" className="review-cancel"
+    onClick={() => setReview(true)}>Review cancellation</button></>
   const quote = preview.data
   if (quote?.cancelled) {
-    const label = quote.refunded ? 'Refund processed' : 'Refund pending'
+    const label = order.offlineMethod ? 'Contact the venue for your refund of' : quote.refunded ? 'Refund processed' : 'Refund pending'
     return <p role="status">{quote.refund === 0 ? 'No refund is due.' : label + ' ' + money(quote.refund, quote.currency)}</p>
   }
   return <section className="cancel-panel">
@@ -196,16 +205,20 @@ function CancelBooking({ base, order, token }: Readonly<CancellationProps>) {
     {preview.error && <p role="alert">{preview.error.message}</p>}
     {confirm.error && <p role="alert">{confirm.error.message}</p>}
     {quote && !cancelled && !confirm.error && <>
-      <h2>Cancel the entire booking?</h2>
+      <h2>{order.awaitingReply ? 'Can you still attend?' : 'Cancel the entire booking?'}</h2>
+      {order.offlineMethod && quote.refund > 0 && <p>Contact the venue for your in-person refund.</p>}
       <p>All tickets will become invalid. This cannot be undone.</p>
       {quote.policy && <p>Full refund at least {quote.policy.freeUntilHoursBefore} hours before the session,
         then {quote.policy.partialRefundPercent}% until {quote.policy.partialUntilHoursBefore} hours before it starts.
         No refund after that.</p>}
       <strong>Refund under the cancellation policy {money(quote.refund, quote.currency)}</strong>
-      <button className="confirm-cancel" type="button" disabled={confirm.isPending || preview.isFetching || preview.isError}
-        onClick={() => confirm.mutate(quote.refund)}>Confirm cancellation</button>
+      <button className="confirm-cancel" type="button" disabled={confirm.isPending || attendance.isPending || preview.isFetching || preview.isError}
+        onClick={() => confirm.mutate(quote.refund)}>{order.awaitingReply ? 'Release all spots' : 'Confirm cancellation'}</button>
     </>}
-    {!cancelled && <button type="button" disabled={confirm.isPending}
+    {attendance.error && <p role="alert">{attendance.error.message}</p>}
+    {!cancelled && order.awaitingReply && <button type="button" disabled={confirm.isPending || attendance.isPending}
+      onClick={() => attendance.mutate()}>Confirm attendance</button>}
+    {!cancelled && !order.awaitingReply && <button type="button" disabled={confirm.isPending}
       onClick={() => { setReview(false); confirm.reset() }}>Keep booking</button>}
   </section>
 }

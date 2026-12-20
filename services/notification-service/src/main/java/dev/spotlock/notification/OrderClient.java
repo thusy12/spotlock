@@ -44,7 +44,11 @@ class OrderClient {
         client.post().uri(PATH + "/{kind}", tenant, order, kind).retrieve().toBodilessEntity();
     }
 
-    enum Kind { CANCELLATION, REFUND }
-    record Notice(String email, java.math.BigDecimal amount, String currency) {}
+    enum Kind { CANCELLATION, REFUND, REMINDER }
+    record Notice(String email, java.math.BigDecimal amount, String currency, boolean offline, String token) {
+        Notice(String email, java.math.BigDecimal amount, String currency) {
+            this(email, amount, currency, false, null);
+        }
+    }
     record Delivery(String email, Instant startsAt, Instant endsAt, String token) {}
 }

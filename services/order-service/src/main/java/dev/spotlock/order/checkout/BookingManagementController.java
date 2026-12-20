@@ -42,6 +42,14 @@ class BookingManagementController {
         }
     }
 
+    @PostMapping("/{id}/remind")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    void remind(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @RequestHeader("Idempotency-Key") UUID key) {
+        if (!orders.remind(tenant(jwt), id)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+    }
+
     @PostMapping("/{id}/resend")
     @ResponseStatus(HttpStatus.ACCEPTED)
     void resend(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) {

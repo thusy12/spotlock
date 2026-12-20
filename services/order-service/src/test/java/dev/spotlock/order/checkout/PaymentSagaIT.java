@@ -94,7 +94,7 @@ class PaymentSagaIT {
             var hold = UUID.randomUUID();
             seedHold(booking, tenant, slot, hold);
             // Only the authenticated hold lookup and Stripe transport are stubbed.
-            when(lookup.find(hold)).thenReturn(new BookingHoldClient.Hold(tenant, slot, 2, 4,
+            when(lookup.find(hold)).thenReturn(new BookingHoldClient.Hold(tenant, slot, 2, 2,
                     Instant.now().plusSeconds(300), List.of(new BookingHoldClient.PriceTier("Adult",
                     new BookingHoldClient.Price(new BigDecimal("12.50"), "LKR"))),
                     Instant.now().plus(Duration.ofHours(36)), Instant.now().plus(Duration.ofHours(37)),
@@ -132,7 +132,15 @@ class PaymentSagaIT {
                     .containsExactly(1, 2);
             assertThat(orders.queryForObject("SELECT count(*) FROM order_outbox WHERE message_key = ?",
                     Integer.class, order.toString())).isOne();
+            var port = java.util.regex.Pattern.compile("Tomcat started on port ([0-9]+)").matcher(log.toString());
+            assertThat(port.find()).as("Booking HTTP port").isTrue();
+            var client = org.springframework.web.client.RestClient.create("http://127.0.0.1:" + port.group(1));
+            client.post().uri("/public/saga-test/waitlist").header("Idempotency-Key", "join-next")
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                    .body(java.util.Map.of("email", "next@example.org", "quantity", 2, "slotId", slot))
+                    .retrieve().toBodilessEntity();
             cancelAndVerifyRefund(booking, slot, order, token);
+            verifyRefill(booking, client, tenant, slot);
         } finally {
             process.destroy();
             if (!process.waitFor(10, TimeUnit.SECONDS)) {
@@ -140,6 +148,37 @@ class PaymentSagaIT {
             }
             reader.join();
         }
+    }
+
+    private record Accepted(UUID holdId, UUID slotId, int quantity, Instant expiresAt) {}
+
+    private void verifyRefill(JdbcTemplate booking, org.springframework.web.client.RestClient client, UUID tenant, UUID slot) {
+        var offer = booking.queryForMap("""
+                SELECT body->'payload'->>'offerId' AS id, body->'payload'->>'token' AS token FROM booking_outbox
+                WHERE tenant_id = ? AND body->>'type' = 'waitlist.offer-created'
+                  AND body->'payload'->>'email' = 'next@example.org'
+                """, tenant);
+        var accepted = client.post().uri("/public/waitlist-offers/{id}/accept?tenantSlug=saga-test", offer.get("id"))
+                .header("Idempotency-Key", "accept-next").header("X-Offer-Token", offer.get("token").toString())
+                .retrieve().body(Accepted.class);
+        assertThat(accepted.slotId()).isEqualTo(slot);
+        assertThat(accepted.quantity()).isEqualTo(2);
+        when(lookup.find(accepted.holdId())).thenReturn(new BookingHoldClient.Hold(tenant, slot, 2, 2,
+                accepted.expiresAt(), List.of(new BookingHoldClient.PriceTier("Adult",
+                new BookingHoldClient.Price(new BigDecimal("12.50"), "LKR"))),
+                Instant.now().plus(Duration.ofHours(36)), Instant.now().plus(Duration.ofHours(37))));
+        when(stripe.createIntent(any(), any(), eq("LKR"))).thenReturn(new PaymentGateway.Intent("pi_next", "secret"));
+        var replacement = checkout.create(new CheckoutController.Request(accepted.holdId(),
+                new CheckoutController.Customer("Next", "next@example.org", null),
+                List.of(new CheckoutController.TierRequest("Adult", 2))));
+        var id = replacement.getBody().id();
+        payments.process("evt_next", id, "pi_next", "lkr", 2500, false);
+        await().atMost(Duration.ofSeconds(60)).untilAsserted(() -> {
+            assertThat(booking.queryForMap("SELECT held, sold FROM slot WHERE id = ?", slot))
+                    .containsEntry("held", 0).containsEntry("sold", 2);
+            assertThat(checkout.receipt(id, replacement.getHeaders().getFirst("X-Order-Token"))
+                    .getBody().tickets()).hasSize(2);
+        });
     }
 
     private void cancelAndVerifyRefund(JdbcTemplate booking, UUID slot, UUID order, String token) {
@@ -176,12 +215,12 @@ class PaymentSagaIT {
         db.update("""
                 INSERT INTO offering (tenant_id, id, venue_id, type, name, duration_minutes,
                     capacity, max_per_order, status, price_tiers)
-                VALUES (?, ?, ?, 'CLASS', 'Pottery', 60, 4, 4, 'PUBLISHED',
+                VALUES (?, ?, ?, 'CLASS', 'Pottery', 60, 2, 2, 'PUBLISHED',
                     '[{"name":"Adult","price":{"amount":12.50,"currency":"LKR"}}]'::jsonb)
                 """, tenant, offering, venue);
         db.update("""
                 INSERT INTO slot (tenant_id, id, offering_id, starts_at, ends_at, capacity, held, status)
-                VALUES (?, ?, ?, now() + interval '36 hours', now() + interval '37 hours', 4, 2, 'OPEN')
+                VALUES (?, ?, ?, now() + interval '36 hours', now() + interval '37 hours', 2, 2, 'OPEN')
                 """, tenant, slot, offering);
         db.update("""
                 INSERT INTO booking_hold (tenant_id, id, slot_id, quantity, idempotency_key, expires_at)

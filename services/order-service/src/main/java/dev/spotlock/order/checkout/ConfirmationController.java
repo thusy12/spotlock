@@ -53,6 +53,9 @@ class ConfirmationController {
             @PathVariable OrderStore.NoticeKind kind, @RequestHeader(value = "X-Notification-Key", defaultValue = "") String key) {
         authorize(key);
         return orders.pendingNotice(tenant, order, kind)
+                .map(body -> kind == OrderStore.NoticeKind.REMINDER
+                        ? new OrderStore.Notice(body.email(), body.amount(), body.currency(), body.offline(),
+                            signer.guestToken(tenant, order, Instant.now().plus(24, ChronoUnit.HOURS))) : body)
                 .map(body -> ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body))
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }

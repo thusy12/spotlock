@@ -9,8 +9,18 @@ export function emailTicket(path: string, hash: string) {
 
 export type Customer = { name: string; email: string; phone: string | null }
 export type Order = { id: string; status: string; currency: string; total: number; clientSecret?: string }
+export async function attend(base: string, id: string, token: string) {
+  const response = await fetch(new URL('/public/orders/' + encodeURIComponent(id) + '/attendance', base), {
+    method: 'POST', headers: { 'X-Order-Token': token, 'Idempotency-Key': crypto.randomUUID() },
+  })
+  if (!response.ok) throw new Error('Could not confirm attendance. Refresh your tickets to check the booking.')
+}
+
 export type Receipt = Omit<Order, 'clientSecret'> & {
   holdExpiresAt: string
+  offlineMethod?: string | null
+  attending?: boolean
+  awaitingReply?: boolean
   tickets: { position: number; qrPayload: string }[]
 }
 
