@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { SlotReport } from './booking'
+import { NoShowRisk } from './NoShowRisk'
 import { WalkIn } from './WalkIn'
 import { remind, loadBookings, resend, staffCancellation, type RefundChoice, type Booking } from './bookings'
 import { money } from './orders'
@@ -104,6 +105,8 @@ export function BookingsPanel({ report, base, token, account }: Readonly<Props>)
           onClick={() => send.mutate(row.id)}>Resend confirmation</button>
         {row.status === 'CONFIRMED' && <CancelBooking row={row} base={base} token={token} account={account} />}
       </div>
+      {row.status === 'CONFIRMED' && Date.parse(row.startsAt) > Date.now() &&
+        <NoShowRisk key={account + row.id} base={base} token={token} row={row} />}
     </article>)}
   </section>
 }

@@ -293,7 +293,9 @@ failed sends. A crash between SMTP acceptance and acknowledgement can duplicate 
 
 ## ai-service
 
-The current worker stores booking features. The HTTP endpoints below are planned.
+The service stores booking features and serves staff estimates via the gateway.
+The default internal URL is `http://localhost:8085` (override with `SPOTLOCK_AI_URL`).
+The service uses `AI_PORT` and the same `SPOTLOCK_ISSUER_URI` as the order service.
 The Kafka group `ai-booking-features-v1` reads version 1 events from `booking.holds`,
 `orders`, `booking.waitlist` and `tickets`. The worker records one fact per tenant,
 event type and subject in `feature_event`. It also deduplicates by tenant and event ID.
@@ -308,7 +310,31 @@ No raw event bodies, contact information, door names or QR codes are stored.
 
 | Method | Path | Who | Purpose |
 |---|---|---|---|
-| GET | `/predictions/no-show?slotId` | STAFF+ | Risk scores + reasons |
+| GET | `/predictions/no-show?slotId={uuid}` | STAFF+ | Score eligible orders, optionally filtered by `orderId` |
+| POST | `/predictions/{id}/decision?decision=USEFUL` | Original staff requester | Save feedback with a UUID in `Idempotency-Key` |
+
+The service derives staff identity and tenant from the verified web JWT. The GET returns
+a non-cacheable array of `orderId`, `probability` (0 to 1), `reasons`, `auditId`,
+`trainingSource` and `modelVersion`. Only upcoming converted bookings with complete
+durations, no check-ins, no failure and no cancellation qualify. No matches return 404.
+Each score and its reasons are saved in the same transaction before the response leaves
+the service. The SHA-256 input hash covers quantity, checkout seconds and lead seconds
+in that order, separated by vertical bars. Feedback is optional. Repeating the same
+`USEFUL` or `DISMISSED` choice with the same key returns 204. Changing it returns 409.
+
+Each tenant model uses up to 4,000 recent eligible bookings from sessions that ended
+at least 48 hours ago and had at least one ticket scan. A booking with no scans in
+such a session is treated as a possible no-show. Incomplete scanning can bias estimates.
+At least 100 rows including 10 examples of each outcome are required for `TENANT`.
+Otherwise the service uses the labeled `SYNTHETIC` demo model. Models are cached by
+tenant for 15 minutes. Explanations compare the actual score with one input at a time
+set to a reference value (two spots, four minutes in checkout or 14 days of lead time).
+The two largest material differences describe model behavior, not causes of attendance.
+
+Planned endpoints
+
+| Method | Path | Who | Purpose |
+|---|---|---|---|
 | GET | `/suggestions` | MANAGER+ | Demand suggestions (extra sessions) |
 | POST | `/assistant/messages` | MANAGER+ | BYOK assistant (404 when not configured) |
 | PUT | `/settings/ai` | OWNER | Enable assistant, store encrypted BYOK key |

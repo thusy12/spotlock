@@ -303,8 +303,10 @@ Create the AI database once per local PostgreSQL volume.
 docker compose --env-file .env -f infra/docker-compose.yml --profile infra exec postgres psql -U spotlock -d postgres -c 'CREATE DATABASE spotlock_ai;'
 ```
 
-Build and run this background worker with Java 21. It uses PostgreSQL and Kafka.
-It has no HTTP port, external AI provider or trained model.
+Build and run the service with Java 21. It consumes Kafka events, stores features
+in PostgreSQL and serves staff predictions on port 8085. Restart the gateway after
+updating the routes. Keycloak validates staff access. Training runs locally without
+an external AI provider.
 
 ```powershell
 .\mvnw.cmd -pl services/ai-service -am package -DskipTests
@@ -334,6 +336,32 @@ ROLLBACK;
 The worker reads retained events on its first start. A missing hold or schedule leaves the
 corresponding duration null. An empty check-in count alone cannot establish a no-show.
 Run `.\mvnw.cmd -pl services/ai-service -am verify` with Docker for an isolated Kafka and PostgreSQL test.
+
+### Check a prediction in the console
+
+Open **Console > Bookings** and choose **Show no-show risk** on an upcoming confirmed
+booking. Allow time for the hold and order events to arrive. The percentage describes
+the whole booking. The reasons show how the model responds when one value changes.
+The console labels estimates based on synthetic data. **Useful** and **Dismiss** record
+feedback only. They leave tickets, reminders, payments and capacity unchanged.
+
+Copy the audit ID shown below the reasons. In the AI database, replace both example
+UUIDs below with the tenant and audit IDs to inspect the saved result.
+
+```sql
+BEGIN;
+SET LOCAL ROLE spotlock_ai_runtime;
+SET LOCAL spotlock.tenant_id = '00000000-0000-4000-8000-000000000001';
+SELECT id, order_id, model_version, training_source, input_hash, probability,
+       reasons, created_at, decision, decided_at
+FROM prediction_audit
+WHERE tenant_id = current_setting('spotlock.tenant_id')::uuid
+  AND id = '00000000-0000-4000-8000-000000000002';
+ROLLBACK;
+```
+
+See [prediction eligibility and training](docs/05-api-and-events.md#ai-service)
+for the history requirements and limitations of using ticket scans.
 
 ### Train and evaluate the synthetic no-show model
 

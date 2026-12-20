@@ -29,6 +29,8 @@ class GatewaySecurity {
                                 "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
                         .pathMatchers(HttpMethod.POST, "/public/*/waitlist", "/public/waitlist-offers/*/accept",
                                 "/public/*/holds", "/public/orders", "/public/orders/*/cancel", "/public/orders/*/attendance", "/webhooks/stripe").permitAll()
+                        .pathMatchers(HttpMethod.GET, "/predictions/no-show").authenticated()
+                        .pathMatchers(HttpMethod.POST, "/predictions/*/decision").authenticated()
                         .pathMatchers("/check-ins", "/check-ins/manifest", "/orders", "/orders/walk-in", "/orders/*/remind", "/orders/*/resend", "/orders/*/cancel", "/tenant", "/tenants", "/venues", "/venues/**", "/offerings",
                                 "/offerings/**", "/slots", "/slots/**").authenticated()
                         .anyExchange().denyAll())
