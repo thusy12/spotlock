@@ -7,7 +7,7 @@ CREATE TABLE prediction_audit (
     model text NOT NULL,
     model_version text NOT NULL,
     training_source text NOT NULL CHECK (training_source IN ('SYNTHETIC', 'TENANT')),
-    input_hash char(64) NOT NULL,
+    input_hash text NOT NULL CHECK (input_hash ~ '^[0-9a-f]{64}$'),
     probability double precision NOT NULL CHECK (probability BETWEEN 0 AND 1),
     reasons jsonb NOT NULL,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
