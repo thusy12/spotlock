@@ -53,8 +53,8 @@ public class OrderEvents {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void checkedIn(UUID tenant, UUID ticket, UUID slot, Instant scannedAt, String door) {
-        var payload = java.util.Map.of("ticketId", ticket, "slotId", slot, "scannedAt", scannedAt,
+    public void checkedIn(UUID tenant, UUID order, UUID ticket, UUID slot, Instant scannedAt, String door) {
+        var payload = java.util.Map.of("orderId", order, "ticketId", ticket, "slotId", slot, "scannedAt", scannedAt,
                 "door", door, "result", "VALID");
         var event = new EventEnvelope<>(UUID.randomUUID(), "ticket.checked-in", 1, Instant.now(),
                 tenant, ticket.toString(), payload);
@@ -63,17 +63,22 @@ public class OrderEvents {
 
     private void append(UUID tenant, UUID order, String type) {
         var payload = jdbc.queryForObject("""
-                SELECT hold_id, slot_id,
+                SELECT hold_id, slot_id, starts_at, ends_at,
                        (SELECT sum((line->>'quantity')::integer) FROM jsonb_array_elements(tier_snapshot) line)
                 FROM checkout_order WHERE tenant_id = ? AND id = ?
                 """, (row, index) -> new OrderConfirmed(order, row.getObject(1, UUID.class),
-                row.getObject(2, UUID.class), row.getInt(3)), tenant, order);
+                row.getObject(2, UUID.class), row.getInt(5), instant(row.getTimestamp(3)),
+                instant(row.getTimestamp(4))), tenant, order);
         if (payload.quantity() <= 0) {
             throw new IllegalStateException("Order has no held quantity");
         }
         var event = new EventEnvelope<>(UUID.randomUUID(), type, OrderConfirmed.VERSION,
                 Instant.now(), tenant, order.toString(), payload);
         save(event, OrderConfirmed.TOPIC, order);
+    }
+
+    private static Instant instant(java.sql.Timestamp value) {
+        return value == null ? null : value.toInstant();
     }
 
     private void save(EventEnvelope<?> event, String topic, UUID key) {

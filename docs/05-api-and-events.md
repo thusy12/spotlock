@@ -293,6 +293,19 @@ failed sends. A crash between SMTP acceptance and acknowledgement can duplicate 
 
 ## ai-service
 
+The current worker stores booking features. The HTTP endpoints below are planned.
+The Kafka group `ai-booking-features-v1` reads version 1 events from `booking.holds`,
+`orders`, `booking.waitlist` and `tickets`. The worker records one fact per tenant,
+event type and subject in `feature_event`. It also deduplicates by tenant and event ID.
+It ignores reminder emails, waitlist offer tokens and unlinked legacy scans.
+
+The tenant-scoped `booking_features` view joins each confirmation with its original hold,
+conversion, cancellation, failure and successful ticket scans. The join works regardless
+of delivery order. Checkout time runs from hold creation to confirmation. Lead time runs
+from confirmation to session start. Quantity and both durations are model inputs.
+Conversion, cancellation, failure and attendance are outcomes and must stay out of the inputs.
+No raw event bodies, contact information, door names or QR codes are stored.
+
 | Method | Path | Who | Purpose |
 |---|---|---|---|
 | GET | `/predictions/no-show?slotId` | STAFF+ | Risk scores + reasons |
@@ -370,10 +383,10 @@ Replaying a payment must leave one confirmation, one capacity change and one tic
 |---|---|
 | `hold.created` | holdId, slotId, quantity, seatIds[], expiresAt |
 | `hold.expired` | holdId, slotId, quantity, expiresAt |
-| `order.confirmed`, `order.failed`, `hold.converted`, `hold.released` (v1) | orderId, holdId, slotId, quantity |
-| `order.cancelled`, `order.refunded` (v1) | orderId, holdId, slotId, quantity |
+| `order.confirmed`, `order.failed`, `hold.converted`, `hold.released` (v1) | orderId, holdId, slotId, quantity, optional startsAt and endsAt |
+| `order.cancelled`, `order.refunded` (v1) | orderId, holdId, slotId, quantity, optional startsAt and endsAt |
 | `waitlist.offer-created` | offerId, entryId, slotId, offeringId, tenantSlug, quantity, email, expiresAt, token |
-| `ticket.checked-in` | ticketId, slotId, scannedAt, door, result |
+| `ticket.checked-in` | ticketId, orderId (absent on older events), slotId, scannedAt, door, result |
 | `seat.state-changed` | slotId, seatId, state |
 
 ## Webhooks to tenants

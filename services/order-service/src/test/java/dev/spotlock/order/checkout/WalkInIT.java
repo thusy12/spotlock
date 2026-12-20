@@ -82,6 +82,10 @@ class WalkInIT {
         when(decoder.decode("demo")).thenReturn(user(tenant, "STAFF"));
         mvc.perform(request.content(body.replace("10,", "12,"))).andExpect(status().isConflict());
         mvc.perform(request.content(body)).andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("CONFIRMED"));
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM order_outbox WHERE tenant_id = ? AND body->>'type' = 'order.confirmed'
+                  AND body->'payload'->>'startsAt' IS NOT NULL AND body->'payload'->>'endsAt' IS NOT NULL
+                """, Integer.class, tenant)).isOne();
         jdbc.update("UPDATE checkout_order SET hold_expires_at = now() WHERE tenant_id = ?", tenant);
         mvc.perform(request.content(body)).andExpect(status().isOk());
         org.mockito.Mockito.verify(lookup, org.mockito.Mockito.times(3)).find(hold);

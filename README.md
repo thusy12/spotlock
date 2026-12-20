@@ -294,6 +294,47 @@ acknowledged messages. An expired or accepted offer is skipped.
 
 Both the local stack and the hosted demo use Mailpit. Real email delivery would require a verified sender and an SMTP provider.
 
+## Run the prediction data service
+
+Start the local supporting services and load `POSTGRES_PASSWORD` as shown above.
+Create the AI database once per local PostgreSQL volume.
+
+```powershell
+docker compose --env-file .env -f infra/docker-compose.yml --profile infra exec postgres psql -U spotlock -d postgres -c 'CREATE DATABASE spotlock_ai;'
+```
+
+Build and run this background worker with Java 21. It uses PostgreSQL and Kafka.
+It has no HTTP port, external AI provider or trained model.
+
+```powershell
+.\mvnw.cmd -pl services/ai-service -am package -DskipTests
+java -jar services/ai-service/target/ai-service-0.1.0-SNAPSHOT.jar
+```
+
+Make a booking through the local app. Open a SQL session with the command below.
+
+```powershell
+docker compose --env-file .env -f infra/docker-compose.yml --profile infra exec postgres psql -U spotlock -d spotlock_ai
+```
+
+Replace the example UUID with the business ID from your local tenant. This query uses
+the same restricted role as the worker. Run it again after check-in to see the count change.
+
+```sql
+BEGIN;
+SET LOCAL ROLE spotlock_ai_runtime;
+SET LOCAL spotlock.tenant_id = '00000000-0000-4000-8000-000000000001';
+SELECT order_id, quantity, checkout_seconds, lead_seconds, converted, cancelled, failed, checked_in
+FROM booking_features
+WHERE tenant_id = current_setting('spotlock.tenant_id')::uuid
+ORDER BY confirmed_at DESC LIMIT 10;
+ROLLBACK;
+```
+
+The worker reads retained events on its first start. A missing hold or schedule leaves the
+corresponding duration null. An empty check-in count alone cannot establish a no-show.
+Run `.\mvnw.cmd -pl services/ai-service -am verify` with Docker for an isolated Kafka and PostgreSQL test.
+
 ## What the booking core supports
 
 - Owners with a business ID assigned in Keycloak can register the business and manage its venues, offerings, and schedules.

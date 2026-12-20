@@ -1,0 +1,15 @@
+spring:
+  application:
+    name: ai-service
+  datasource:
+    url: ${AI_DB_URL:jdbc:postgresql://localhost:15432/spotlock_ai}
+    username: ${AI_DB_USER:spotlock}
+    password: ${AI_DB_PASSWORD:${POSTGRES_PASSWORD}}
+  kafka:
+    bootstrap-servers: ${SPOTLOCK_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record
