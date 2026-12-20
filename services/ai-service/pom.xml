@@ -15,6 +15,11 @@
 
     <dependencies>
         <dependency>
+            <groupId>org.tribuo</groupId>
+            <artifactId>tribuo-classification-sgd</artifactId>
+            <version>4.3.2</version>
+        </dependency>
+        <dependency>
             <groupId>dev.spotlock</groupId>
             <artifactId>events</artifactId>
             <version>${project.version}</version>

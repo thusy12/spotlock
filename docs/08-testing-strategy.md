@@ -131,3 +131,32 @@ Results (graphs + numbers) go into the README.
 
 Builders/fixtures per aggregate; Riverside Arts Centre seed set (01-product-brief) reused for E2E and demo.
 `Clock` injected everywhere time matters.
+
+## Synthetic no-show evaluation
+
+Day 41 tests whether a model can rank missed bookings above attended bookings on
+a repeatable example. It does not establish accuracy on a real business's guests.
+
+| Data | Rows | Seed | Purpose |
+|---|---:|---:|---|
+| Training | 4,000 | 41001 | Generate booking history in memory |
+| Held-out fixture | 600 | 41002 | Read the committed `no-show-v1.csv` unchanged |
+| Demo | 100 | 41003 | Export sample data from the worker JAR |
+
+The generator varies party size, checkout time and time until the session. It
+draws a noisy outcome for each booking. The assumptions are fictional. The test
+checks that training and evaluation share no identical input tuples. The fixture
+has 234 no-shows. It was generated once with `SyntheticHistory.generate(41002, 600)`
+and `writeCsv`. Keep the fixture fixed when changing the trainer.
+
+The Tribuo linear classifier uses log loss, AdaGrad, 15 epochs and shuffle seed
+41004. Only the three booking-time fields enter the model. Labels, check-ins,
+cancellations and identifiers are excluded. The test scores the positive class
+even when the predicted class is attendance. It trains twice and compares all
+600 scores for reproducibility.
+
+ROC AUC is the fraction of no-show and attendee pairs ranked in the correct order,
+with half credit for ties. Ranking solely by lead time scored 0.755 on this fixture.
+The CI floor is 0.78. A passing result says nothing about probability calibration
+on real bookings. Use separate tenant histories and evaluate independently before
+making any operational decisions. This task does not enable automatic actions.

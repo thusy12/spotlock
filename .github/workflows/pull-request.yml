@@ -31,6 +31,11 @@ jobs:
             sleep 5
           done
           ./mvnw --batch-mode --no-transfer-progress verify
+      - name: Check no-show ranking offline
+        run: >-
+          ./mvnw --offline --batch-mode --no-transfer-progress
+          -pl services/ai-service -am test
+          -Dtest=NoShowModelTest,SyntheticHistoryTest -Dsurefire.failIfNoSpecifiedTests=false
       - name: Verify browser app
         working-directory: web
         run: |
