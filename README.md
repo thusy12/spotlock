@@ -335,6 +335,28 @@ The worker reads retained events on its first start. A missing hold or schedule 
 corresponding duration null. An empty check-in count alone cannot establish a no-show.
 Run `.\mvnw.cmd -pl services/ai-service -am verify` with Docker for an isolated Kafka and PostgreSQL test.
 
+### Train and evaluate the synthetic no-show model
+
+Build once with Maven Central access to cache the dependencies. Run the same
+offline test as CI from the project root. The first command also runs the test.
+
+```powershell
+.\mvnw.cmd -U -pl services/ai-service -am package
+.\mvnw.cmd -o -pl services/ai-service -am test "-Dtest=NoShowModelTest,SyntheticHistoryTest" "-Dsurefire.failIfNoSpecifiedTests=false"
+```
+
+The evaluation trains an in-memory Tribuo classifier from 4,000 synthetic bookings
+and checks ROC AUC on 600 separate, fixed examples. It prints the score and fails
+below 0.78. This is a regression check for the synthetic example only. See
+[the evaluation design](docs/08-testing-strategy.md#synthetic-no-show-evaluation).
+
+Export 100 additional synthetic bookings as CSV for a demo. This mode exits before
+starting Spring, Kafka or the database connection. It leaves live bookings untouched.
+
+```powershell
+java -jar services/ai-service/target/ai-service-0.1.0-SNAPSHOT.jar --demo-history | Set-Content -Encoding ascii demo-history.csv
+```
+
 ## What the booking core supports
 
 - Owners with a business ID assigned in Keycloak can register the business and manage its venues, offerings, and schedules.
