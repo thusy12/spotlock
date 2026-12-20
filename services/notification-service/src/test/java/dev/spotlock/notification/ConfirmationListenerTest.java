@@ -44,6 +44,18 @@ class ConfirmationListenerTest {
     }
 
     @Test
+    void reminderUsesPrivateTicketLinkAndAcknowledgesDelivery() {
+        var kind = OrderClient.Kind.REMINDER;
+        when(orders.pending(tenant, order, kind)).thenReturn(
+                new OrderClient.Notice(delivery.email(), java.math.BigDecimal.ZERO, "USD", false, "signed"), null);
+        listener.receive(event.replace("order.confirmed", "order.reminder"));
+        listener.receive(event.replace("order.confirmed", "order.reminder"));
+        verify(sender).send(eq(delivery.email()), argThat(mail -> mail.html().contains("Confirm or release")
+                && mail.plain().contains("/tickets/" + order + "#ticket=signed")));
+        verify(orders).delivered(tenant, order, kind);
+    }
+
+    @Test
     void resendUsesStoredRecipient() {
         when(orders.pending(tenant, order)).thenReturn(delivery);
         listener.receive(event.replace("order.confirmed", "order.confirmation.resend"));

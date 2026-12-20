@@ -162,10 +162,44 @@ While the hold is active, repeating the same checkout resumes the saved order an
 | POST | `/orders/{id}/resend` | STAFF+ | Queue a confirmation to the original recipient after a previous delivery | NOT-1 |
 | GET | `/orders/{id}/cancel?choice=POLICY` | MANAGER+ | Review policy or full refund | WL-1, PAY-5 |
 | POST | `/orders/{id}/cancel?choice=POLICY` | MANAGER+ | Confirm the selected refund | WL-1, PAY-5, PRV-3 |
+| POST | `/orders/{id}/remind` | STAFF+ | Queue one confirm-or-release email per upcoming booking | WL-5 |
+| POST | `/public/orders/{id}/attendance` | guest with `X-Order-Token` | Confirm attendance after a reminder | WL-5 |
 | POST | `/orders/walk-in` | STAFF+ | Walk-in booking paid offline | RPT-5 |
 | POST | `/check-ins` | STAFF | Validate a scanned QR `{ slotId, payload, door, deviceId }` → result | TKT-3 |
 | GET | `/check-ins/manifest?slotId` | STAFF | Ticket list for offline scanning | TKT-4 |
 | GET | `/tickets/{id}.ics` | holder | Calendar file | API-3 |
+
+### Walk-ins and reminders
+
+In Console > Bookings, staff can reserve an upcoming published session using the business
+slug from the authenticated slot report. Collect cash or take a card payment at the venue
+while the hold is active. Submit the following request with a UUID in `Idempotency-Key`.
+
+```json
+{
+  "booking": {
+    "holdId": "00000000-0000-4000-8000-000000000001",
+    "customer": {"name": "Sam", "email": "sam@example.org"},
+    "tiers": [{"name": "Adult", "quantity": 2}]
+  },
+  "method": "CARD_PRESENT",
+  "expectedTotal": 25.00,
+  "currency": "USD"
+}
+```
+
+The method is `CASH` or `CARD_PRESENT`. The service verifies the tenant, current price and
+customer limit before recording the sale and staff identity. A new sale returns 201.
+Repeat the same request and key after a lost response to recover a confirmed sale (200).
+Tickets follow normal hold conversion. For cancelled or expired walk-ins, staff must reconcile
+the manual refund amount in Bookings with the venue's payment records before returning money.
+
+Send a reminder after confirmation delivery and before the session starts. Both reminder
+and attendance POSTs require a UUID in `Idempotency-Key`. The `order.reminder` event queues
+a signed ticket link valid for 24 hours. Opening the link shows the refund preview without
+changing inventory. Confirming attendance keeps the tickets. Releasing all spots uses the
+existing cancellation endpoint and its expected refund check. An unanswered reminder keeps
+the original booking.
 
 ### Door check-in
 

@@ -22,6 +22,12 @@ final class EmailTemplates {
                 "Open booking.ics to add the session to your calendar.", "View tickets", link, calendar);
     }
 
+    static Message reminder(Session session, String link) {
+        return render(session, "Can you still make it?", "Confirm your attendance or release your spots to the waitlist.",
+                "Review your refund before releasing. This private link expires in 24 hours.",
+                "Confirm or release", link, null);
+    }
+
     static Message notice(Session session, UUID order, OrderClient.Kind kind, OrderClient.Notice notice) {
         String reference = "Booking reference " + order;
         String amount = money(notice);
@@ -31,6 +37,9 @@ final class EmailTemplates {
         }
         String refund = notice.amount().signum() == 0 ? "No refund is due."
                 : "Refund amount " + amount + ". We send a separate email when the refund is processed.";
+        if (notice.offline() && notice.amount().signum() > 0) {
+            refund = "Contact the venue for your in-person refund of " + amount + ".";
+        }
         return render(session, "Booking cancelled", "Your tickets are no longer valid. " + refund,
                 reference, null, null, null);
     }

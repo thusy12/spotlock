@@ -58,6 +58,7 @@ export interface ReportSlot {
 
 export interface SlotReport {
   business: string
+  slug: string
   timeZone: string
   today: string
   from: string

@@ -14,7 +14,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 class ConfirmationListener {
     private static final java.util.Set<String> ORDER_MAIL = java.util.Set.of(
-            OrderConfirmed.TYPE, "order.confirmation.resend", "order.cancelled", "order.refunded");
+            OrderConfirmed.TYPE, "order.confirmation.resend", "order.cancelled", "order.refunded", "order.reminder");
     private static final DateTimeFormatter UTC = DateTimeFormatter.ofPattern("uuuuMMdd'T'HHmmss'Z'")
             .withZone(ZoneOffset.UTC);
     private final JsonMapper json;
@@ -47,6 +47,7 @@ class ConfirmationListener {
         var order = UUID.fromString(payload.path("orderId").asString(""));
         var slot = UUID.fromString(payload.path("slotId").asString(""));
         switch (type) {
+            case "order.reminder" -> notice(tenant, order, slot, OrderClient.Kind.REMINDER);
             case "order.cancelled" -> notice(tenant, order, slot, OrderClient.Kind.CANCELLATION);
             case "order.refunded" -> notice(tenant, order, slot, OrderClient.Kind.REFUND);
             default -> confirmation(tenant, order, slot);
@@ -67,7 +68,10 @@ class ConfirmationListener {
         var notice = orders.pending(tenant, order, kind);
         if (notice != null) {
             var session = bookings.session(tenant, slot);
-            sender.send(notice.email(), EmailTemplates.notice(session, order, kind, notice));
+            var message = kind == OrderClient.Kind.REMINDER
+                    ? EmailTemplates.reminder(session, web + "/tickets/" + order + "#ticket=" + notice.token())
+                    : EmailTemplates.notice(session, order, kind, notice);
+            sender.send(notice.email(), message);
             orders.delivered(tenant, order, kind);
         }
     }

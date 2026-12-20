@@ -76,7 +76,9 @@ class CancellationStore {
                 UPDATE checkout_order SET status = 'CANCELLED', cancelled_at = ?, cancellation_refund = ?
                 WHERE tenant_id = ? AND id = ?
                 """, now.atOffset(ZoneOffset.UTC), quote.refund(), tenant, order);
-        payments.refundCancellation(tenant, order, booking.intent(), quote.refund(), quote.currency());
+        if (!booking.offline()) {
+            payments.refundCancellation(tenant, order, booking.intent(), quote.refund(), quote.currency());
+        }
         if (staff != null) {
             jdbc.update("""
                     INSERT INTO staff_cancellation_audit (tenant_id, order_id, actor, refund_choice, refund, currency)
@@ -91,7 +93,7 @@ class CancellationStore {
         jdbc.execute("SET LOCAL ROLE spotlock_order_runtime");
         jdbc.queryForObject("SELECT set_config('spotlock.tenant_id', ?, true)", String.class, tenant.toString());
         var row = jdbc.query("""
-                SELECT status, starts_at, total, currency, payment_intent_id, cancellation_policy, cancellation_refund,
+                SELECT offline_method IS NOT NULL AS offline, status, starts_at, total, currency, payment_intent_id, cancellation_policy, cancellation_refund,
                        (SELECT sum((line->>'quantity')::integer) FROM jsonb_array_elements(tier_snapshot) line) AS quantity,
                        EXISTS (SELECT 1 FROM refund_request r WHERE r.tenant_id = o.tenant_id
                                AND r.order_id = o.id AND completed_at IS NOT NULL) AS refunded
@@ -99,7 +101,7 @@ class CancellationStore {
                 """, (rs, index) -> new Booking(rs.getString("status"), rs.getObject("starts_at", OffsetDateTime.class),
                 rs.getBigDecimal("total"), rs.getString("currency"), rs.getString("payment_intent_id"),
                 rs.getString("cancellation_policy"), rs.getBigDecimal("cancellation_refund"),
-                rs.getInt("quantity"), rs.getBoolean("refunded")), tenant, order).stream().findFirst()
+                rs.getInt("quantity"), rs.getBoolean("refunded"), rs.getBoolean("offline")), tenant, order).stream().findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found."));
         if (row.previous() == null) {
             var valid = jdbc.queryForObject("""
@@ -119,7 +121,7 @@ class CancellationStore {
     record Quote(BigDecimal refund, String currency, boolean cancelled, boolean refunded, CancellationPolicy policy) {}
 
     private record Booking(String status, OffsetDateTime start, BigDecimal total, String currency,
-                           String intent, String policy, BigDecimal previous, int quantity, boolean refunded) {
+                           String intent, String policy, BigDecimal previous, int quantity, boolean refunded, boolean offline) {
         Quote staffQuote(Instant now, JsonMapper json, RefundChoice choice) {
             if (previous != null) {
                 return quote(now, json);

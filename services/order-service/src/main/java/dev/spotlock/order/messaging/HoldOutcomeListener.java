@@ -47,10 +47,11 @@ public class HoldOutcomeListener {
         jdbc.queryForObject("SELECT set_config('spotlock.tenant_id', ?, true)", String.class, tenant.toString());
         var matches = jdbc.query("""
                 SELECT id, status, total, currency, payment_intent_id,
-                       (SELECT sum((line->>'quantity')::integer) FROM jsonb_array_elements(tier_snapshot) line)
+                       (SELECT sum((line->>'quantity')::integer) FROM jsonb_array_elements(tier_snapshot) line),
+                       offline_method IS NOT NULL
                 FROM checkout_order WHERE tenant_id = ? AND hold_id = ? AND slot_id = ? FOR UPDATE
                 """, (row, index) -> new Match(row.getObject(1, UUID.class), row.getString(2),
-                row.getBigDecimal(3), row.getString(4), row.getString(5), row.getInt(6)), tenant, hold, slot);
+                row.getBigDecimal(3), row.getString(4), row.getString(5), row.getInt(6), row.getBoolean(7)), tenant, hold, slot);
         if (matches.isEmpty()) {
             return;
         }
@@ -67,7 +68,7 @@ public class HoldOutcomeListener {
         }
         boolean confirmed = "CONFIRMED".equals(match.status());
         if (expired && (confirmed || "PENDING_PAYMENT".equals(match.status()))) {
-            payments.expired(tenant, match.id(), confirmed, match.intent(), match.total(), match.currency());
+            payments.expired(tenant, match.id(), confirmed && !match.offline(), match.intent(), match.total(), match.currency());
         } else if (!expired && confirmed) {
             for (int position = 1; position <= match.quantity(); position++) {
                 var ticket = UUID.randomUUID();
@@ -79,5 +80,5 @@ public class HoldOutcomeListener {
         }
     }
 
-    private record Match(UUID id, String status, BigDecimal total, String currency, String intent, int quantity) {}
+    private record Match(UUID id, String status, BigDecimal total, String currency, String intent, int quantity, boolean offline) {}
 }

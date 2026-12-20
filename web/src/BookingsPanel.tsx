@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { SlotReport } from './booking'
-import { loadBookings, resend, staffCancellation, type RefundChoice, type Booking } from './bookings'
+import { WalkIn } from './WalkIn'
+import { remind, loadBookings, resend, staffCancellation, type RefundChoice, type Booking } from './bookings'
 import { money } from './orders'
 
 type Props = { report: SlotReport; base: string; token: string; account: string }
@@ -36,6 +37,7 @@ function CancelBooking({ row, base, token, account }: Readonly<Omit<Props, 'repo
     {preview.isPending && <p role="status">Checking refund...</p>}
     {error && <p role="alert">{error.message}</p>}
     {quote && !error && <>
+      {row.offlineMethod && quote.refund > 0 && <p>Refund this payment manually at the venue.</p>}
       <p>Refund {money(quote.refund, quote.currency)}. All tickets will be invalidated.</p>
       <button type="button" disabled={cancel.isPending || preview.isFetching}
         onClick={() => cancel.mutate(quote.refund)}>Confirm cancellation</button>
@@ -58,12 +60,18 @@ export function BookingsPanel({ report, base, token, account }: Readonly<Props>)
     mutationFn: (id: string) => resend(base, token, id),
     onSuccess: () => query.refetch(),
   })
+  const reminder = useMutation({
+    mutationFn: (id: string) => remind(base, token, id),
+    onSuccess: () => query.refetch(),
+  })
   const names = new Map(report.slots.map(slot => [slot.id, slot.name]))
   const clock = new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'medium', timeStyle: 'short' })
   const matches = query.data?.filter(row =>
     [row.name, row.email, names.get(row.slotId), row.id].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   return <section className="booking-panel">
     <h1>Bookings</h1>
+    <WalkIn key={account + from} report={report} base={base} token={token} account={account} />
+    {reminder.error && <p role="alert">{reminder.error.message}</p>}
     <p>Week starting {from} ({timeZone})</p>
     <div className="console-tools">
       <input type="search" aria-label="Search bookings" placeholder="Guest, class or order ID" value={search}
@@ -83,9 +91,15 @@ export function BookingsPanel({ report, base, token, account }: Readonly<Props>)
     {matches?.map(row => <article className="session" key={row.id}>
       <div><h2>{names.get(row.slotId) ?? 'Session'}</h2>
         <p>{clock.format(new Date(row.startsAt))} / {row.quantity} spots / {money(row.total, row.currency)}</p>
+        {row.offlineMethod && <p>Walk-in / {row.offlineMethod === 'CASH' ? 'Cash' : 'Card at venue'}</p>}
+        {row.offlineMethod && !!row.cancellationRefund && <strong>Manual refund amount {money(row.cancellationRefund, row.currency)}</strong>}
         <small>{row.id}</small></div>
       <div><strong>{row.name}</strong><p>{row.email}</p><small>{row.status.replace('_', ' ')}</small></div>
       <div className="console-tools">
+        {row.status === 'CONFIRMED' && (row.attending ? <strong>Attending</strong>
+          : row.reminded ? <span>Reminder requested</span>
+          : row.resendable && Date.parse(row.startsAt) > Date.now() &&
+            <button type="button" disabled={reminder.isPending} onClick={() => reminder.mutate(row.id)}>Send reminder</button>)}
         <button type="button" disabled={send.isPending || !row.resendable}
           onClick={() => send.mutate(row.id)}>Resend confirmation</button>
         {row.status === 'CONFIRMED' && <CancelBooking row={row} base={base} token={token} account={account} />}

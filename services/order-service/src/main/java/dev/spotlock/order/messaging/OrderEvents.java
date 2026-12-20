@@ -33,6 +33,11 @@ public class OrderEvents {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
+    public void reminder(UUID tenant, UUID order) {
+        append(tenant, order, "order.reminder");
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
     public void cancelled(UUID tenant, UUID order) {
         append(tenant, order, "order.cancelled");
     }

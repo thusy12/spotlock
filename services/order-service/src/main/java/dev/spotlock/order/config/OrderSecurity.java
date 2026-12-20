@@ -19,11 +19,11 @@ class OrderSecurity {
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(routes -> routes
-                        .requestMatchers(HttpMethod.POST, "/public/orders", "/public/orders/{id}/cancel", "/webhooks/stripe").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/public/orders", "/public/orders/{id}/cancel", "/public/orders/{id}/attendance", "/webhooks/stripe").permitAll()
                         .requestMatchers(HttpMethod.GET, "/public/orders/{id}", "/public/orders/{id}/cancel").permitAll()
                         .requestMatchers("/internal/confirmations/{tenant}/{order}",
                                 "/internal/confirmations/{tenant}/{order}/{kind}").permitAll()
-                        .requestMatchers("/check-ins", "/check-ins/manifest", "/orders", "/orders/{id}/resend", "/orders/{id}/cancel").authenticated()
+                        .requestMatchers("/check-ins", "/check-ins/manifest", "/orders", "/orders/walk-in", "/orders/{id}/remind", "/orders/{id}/resend", "/orders/{id}/cancel").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(Customizer.withDefaults()))
                 .build();

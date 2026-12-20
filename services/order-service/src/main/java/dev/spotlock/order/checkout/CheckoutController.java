@@ -20,6 +20,8 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -56,9 +58,55 @@ class CheckoutController {
 
     @PostMapping("/public/orders")
     ResponseEntity<Order> create(@Valid @RequestBody Request request) {
+        return checkout(request, null);
+    }
+
+    enum Method { CASH, CARD_PRESENT }
+    record WalkIn(@NotNull @Valid Request booking, @NotNull Method method,
+                  @NotNull BigDecimal expectedTotal, @NotBlank String currency) {}
+    record Payment(UUID tenant, String actor, UUID key, Method method, BigDecimal total, String currency) {}
+
+    @PostMapping("/orders/walk-in")
+    ResponseEntity<Order> walkIn(@AuthenticationPrincipal Jwt jwt, @RequestHeader("Idempotency-Key") UUID key,
+                                 @Valid @RequestBody WalkIn sale) {
+        var tenant = BookingManagementController.tenant(jwt);
+        if (jwt.getSubject() == null || jwt.getSubject().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+        return checkout(sale.booking(), new Payment(tenant, jwt.getSubject(), key, sale.method(),
+                sale.expectedTotal(), sale.currency()));
+    }
+
+    @PostMapping("/public/orders/{id}/attendance")
+    ResponseEntity<Void> attend(@PathVariable UUID id, @RequestHeader("X-Order-Token") String token,
+                                @RequestHeader("Idempotency-Key") UUID key) {
+        var tenant = signer.guestTenant(token, id, Instant.now())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!orders.attend(tenant, id)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        return ResponseEntity.noContent().build();
+    }
+
+    private ResponseEntity<Order> checkout(Request request, Payment payment) {
         try {
+            if (payment != null) {
+                var previous = orders.previousWalkIn(request, payment);
+                if (previous.isPresent()) {
+                    return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                            .body(previous.get());
+                }
+            }
             var hold = booking.find(request.holdId());
-            var order = orders.find(hold.tenantId(), request).orElseGet(() -> createOrder(hold, request));
+            if (payment != null) {
+                if (!payment.tenant().equals(hold.tenantId())) {
+                    throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                }
+                var sale = createOrder(hold, request, payment);
+                return ResponseEntity.status(HttpStatus.CREATED)
+                        .cacheControl(org.springframework.http.CacheControl.noStore()).body(sale);
+            }
+            var order = orders.find(hold.tenantId(), request).orElseGet(() -> createOrder(hold, request, null));
             if (order.status() == OrderStatus.PENDING_PAYMENT) {
                 if (order.total().signum() == 0) {
                     var confirmed = order.status().transitionTo(OrderStatus.CONFIRMED);
@@ -91,15 +139,20 @@ class CheckoutController {
         }
     }
 
-    private Order createOrder(BookingHoldClient.Hold hold, Request request) {
+    private Order createOrder(BookingHoldClient.Hold hold, Request request, Payment payment) {
         var lines = snapshot(hold, request.tiers());
         BigDecimal subtotal = lines.stream().map(Line::total).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal fees = BigDecimal.ZERO.setScale(2);
-        var status = subtotal.signum() == 0 ? OrderStatus.PENDING_PAYMENT.transitionTo(OrderStatus.CONFIRMED)
+        if (payment != null && (payment.total().compareTo(subtotal) != 0
+                || !payment.currency().equals(lines.getFirst().currency()))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Price changed. Check the amount collected.");
+        }
+        var status = payment != null || subtotal.signum() == 0 ? OrderStatus.PENDING_PAYMENT.transitionTo(OrderStatus.CONFIRMED)
                 : OrderStatus.PENDING_PAYMENT;
         var order = new Order(UUID.randomUUID(), request.holdId(), status, hold.quantity(), hold.expiresAt(),
                 lines.getFirst().currency(), lines, subtotal, fees, subtotal.add(fees), null);
-        return orders.insertOrResume(hold, request, order);
+        return payment == null ? orders.insertOrResume(hold, request, order)
+                : orders.saveWalkIn(hold, request, order, payment);
     }
 
     static List<TierRequest> normalizedSelections(List<TierRequest> selections) {
