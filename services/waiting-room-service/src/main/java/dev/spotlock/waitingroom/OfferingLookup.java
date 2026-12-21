@@ -18,6 +18,19 @@ class OfferingLookup {
         booking = builder.baseUrl(url).build();
     }
 
+    long sold(UUID sale, String token) {
+        try {
+            Long sold = booking.get().uri("/internal/sales/{sale}/sold", sale)
+                    .headers(headers -> headers.setBearerAuth(token)).retrieve().body(Long.class);
+            if (sold != null) {
+                return sold;
+            }
+        } catch (RestClientException unavailable) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Cannot read sale totals.");
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Missing sale total.");
+    }
+
     void bind(Sale sale, String token, boolean remove) {
         try {
             var request = remove ? booking.delete() : booking.put();

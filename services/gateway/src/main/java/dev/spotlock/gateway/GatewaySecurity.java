@@ -32,7 +32,7 @@ class GatewaySecurity {
                                 "/public/*/sales/*/holds", "/public/*/holds", "/public/orders", "/public/orders/*/cancel", "/public/orders/*/attendance", "/webhooks/stripe").permitAll()
                         .pathMatchers(HttpMethod.POST, "/public/sales/*/queue").permitAll()
                         .pathMatchers(HttpMethod.GET, "/public/sales/*/queue/*").permitAll()
-                        .pathMatchers("/sales", "/sales/*").authenticated()
+                        .pathMatchers("/sales", "/sales/*", "/sales/*/stats").authenticated()
                         .pathMatchers(HttpMethod.POST, "/mcp").permitAll()
                         .pathMatchers(HttpMethod.GET, "/mcp").permitAll()
                         .pathMatchers(HttpMethod.POST, "/assistant/messages").authenticated()

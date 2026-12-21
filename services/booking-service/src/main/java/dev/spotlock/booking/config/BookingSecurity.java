@@ -48,7 +48,7 @@ public class BookingSecurity {
                         .requestMatchers("/webhook-subscriptions", "/webhook-subscriptions/**",
                                 "/webhook-deliveries", "/webhook-deliveries/**").hasRole("OWNER")
                         .requestMatchers("/api-keys", "/api-keys/{id}", "/tenant", "/tenant/**", "/tenants").hasRole("OWNER")
-                        .requestMatchers(HttpMethod.GET, "/slots", "/slots/**").hasAnyRole("OWNER", "MANAGER", "STAFF")
+                        .requestMatchers(HttpMethod.GET, "/internal/sales/*/sold", "/slots", "/slots/**").hasAnyRole("OWNER", "MANAGER", "STAFF")
                         .requestMatchers(HttpMethod.GET, "/suggestions", "/reports/refills").hasAnyRole("OWNER", "MANAGER")
                         .requestMatchers(HttpMethod.POST, "/suggestions/{id}/apply").hasAnyRole("OWNER", "MANAGER")
                         .requestMatchers("/venues", "/venues/**", "/resources", "/resources/**",
