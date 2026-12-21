@@ -365,9 +365,9 @@ key. The optional Anthropic drafting key is separate.
 On Windows with Node 22+ and WinGet, run `node infra/setup-claude.mjs --install`
 from the repository root to install Claude Desktop and add the Spotlock bridge.
 For an existing installation, quit Claude Desktop and run
-`node infra/setup-claude.mjs --config "<path to claude_desktop_config.json>"`
-using the path shown in Developer settings. The script leaves existing servers
-in place. If you use the script, skip the manual configuration in step 2.
+`node infra/setup-claude.mjs --config`. The helper finds the Windows profile
+automatically and preserves other servers. If setup succeeds, skip step 2.
+For multiple profiles or a custom location, follow step 2 manually.
 
 1. Issue a business key with `sessions:read` for occupancy. Add `waitlist:read`
    and `risks:read` only if needed. Store the secret in the environment variable

@@ -97,7 +97,7 @@ function Reports(props: Readonly<Props & { owner: boolean }>) {
     <h3>Monthly usage (UTC)</h3>
     {usage.error && <p role="alert">Monthly usage is unavailable.</p>}
     {usage.data && !months.size && <p>No usage recorded yet.</p>}
-    {Array.from(months.keys()).sort().reverse().map(month => {
+    {Array.from(months.keys()).sort((a, b) => b.localeCompare(a)).map(month => {
       const u = months.get(month)!
       return <p key={month}>{month} &middot; {u.bookings ?? 0} bookings &middot; {u.tickets ?? 0} tickets &middot; {u.predictions ?? 0} predictions &middot; {u.drafts ?? 0} drafts</p>
     })}

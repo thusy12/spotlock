@@ -241,7 +241,7 @@ test('owner downloads weekly report and sees usage and failed webhook replay', a
     '/reports/sales': [{ slotId, currency: 'USD', net: '19.90', eligible: 2, missed: 1 }],
     '/reports/refills': [{ slotId, offered: 4, filled: 1 }],
     '/tenant/plan': { name: 'PRO', activeKeys: 1, keyLimit: 25, webhooks: true },
-    '/usage/orders': [{ month: '2026-12', bookings: 1, tickets: 2 }],
+    '/usage/orders': [{ month: '2026-11', bookings: 2, tickets: 3 }, { month: '2026-12', bookings: 1, tickets: 2 }],
     '/usage/ai': [{ month: '2026-12', predictions: 3, drafts: 4 }],
   }
   await page.route('http://127.0.0.1:8080/**', route => {
@@ -264,6 +264,8 @@ test('owner downloads weekly report and sees usage and failed webhook replay', a
   await expect(page.getByText('USD 19.90')).toBeVisible()
   await expect(page.getByText('25.00%')).toBeVisible()
   await expect(page.getByText(/3 predictions.*4 drafts/)).toBeVisible()
+  const months = page.locator('.business-reports p').filter({ hasText: /^2026-/ })
+  await expect(months).toHaveText([/^2026-12/, /^2026-11/])
   const download = page.waitForEvent('download')
   await page.getByText('Download CSV').click()
   expect((await download).suggestedFilename()).toBe('spotlock-2026-12-21.csv')
