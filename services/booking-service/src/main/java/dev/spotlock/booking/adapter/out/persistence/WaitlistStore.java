@@ -69,7 +69,7 @@ public class WaitlistStore {
             var candidates = jdbc.query("""
                     SELECT id, quantity, email FROM waitlist_entry
                     WHERE tenant_id = ? AND slot_id = ? AND status = 'WAITING' AND quantity <= ?
-                    ORDER BY position_id LIMIT 1 FOR UPDATE
+                    ORDER BY approved_rank NULLS LAST, position_id LIMIT 1 FOR UPDATE
                     """, (rs, i) -> new Candidate(rs.getObject(1, UUID.class), rs.getInt(2), rs.getString(3)),
                     tenant, slot, Math.min(remaining, info.limit()));
             if (candidates.isEmpty()) {

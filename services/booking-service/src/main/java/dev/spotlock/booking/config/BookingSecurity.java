@@ -45,6 +45,8 @@ public class BookingSecurity {
                         .requestMatchers(HttpMethod.GET, "/internal/holds/{id}").hasAuthority("CHECKOUT_HOLD_READ")
                         .requestMatchers("/tenant", "/tenant/**", "/tenants").hasRole("OWNER")
                         .requestMatchers(HttpMethod.GET, "/slots", "/slots/**").hasAnyRole("OWNER", "MANAGER", "STAFF")
+                        .requestMatchers(HttpMethod.GET, "/suggestions").hasAnyRole("OWNER", "MANAGER")
+                        .requestMatchers(HttpMethod.POST, "/suggestions/{id}/apply").hasAnyRole("OWNER", "MANAGER")
                         .requestMatchers("/venues", "/venues/**", "/resources", "/resources/**",
                                 "/offerings", "/offerings/**", "/slots", "/slots/**").hasAnyRole("OWNER", "MANAGER")
                         .anyRequest().denyAll())

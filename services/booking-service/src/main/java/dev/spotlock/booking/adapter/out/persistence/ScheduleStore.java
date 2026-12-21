@@ -47,6 +47,32 @@ public class ScheduleStore {
         return true;
     }
 
+    // The manager action already holds the offering lock. Keep one-off additions
+    // in its schedule so the next rolling refresh retains them.
+    boolean canAdd(UUID tenant, UUID offering, java.time.LocalDateTime start) {
+        return definition(tenant, offering).map(schedule ->
+                !schedule.blackoutDates().contains(start.toLocalDate())
+                        && !schedule.slotExceptions().containsKey(start)).orElse(true);
+    }
+
+    void rememberAddition(UUID tenant, UUID offering, java.time.LocalDateTime start, int capacity) {
+        definition(tenant, offering).ifPresent(schedule -> {
+            var changes = new java.util.HashMap<>(schedule.slotExceptions());
+            changes.put(start, new ScheduleDefinition.SlotException(ScheduleDefinition.Action.ADD, capacity));
+            var updated = new ScheduleDefinition(schedule.recurrence(), schedule.blackoutDates(), changes);
+            jdbc.update("""
+                    UPDATE offering_schedule SET definition = CAST(? AS jsonb)
+                    WHERE tenant_id = ? AND offering_id = ?
+                    """, json.writeValueAsString(updated), tenant, offering);
+        });
+    }
+
+    private Optional<ScheduleDefinition> definition(UUID tenant, UUID offering) {
+        return jdbc.query("SELECT definition FROM offering_schedule WHERE tenant_id = ? AND offering_id = ?",
+                (rs, i) -> json.readValue(rs.getString(1), ScheduleDefinition.class), tenant, offering)
+                .stream().findFirst();
+    }
+
     public List<ScheduleKey> due(Instant now) {
         jdbc.execute("SET LOCAL ROLE spotlock_booking_scheduler");
         return jdbc.query("""

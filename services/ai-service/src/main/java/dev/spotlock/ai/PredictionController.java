@@ -24,6 +24,13 @@ class PredictionController {
         this.service = service;
     }
 
+    @GetMapping("/internal/waitlist-estimates")
+    ResponseEntity<List<PredictionService.Estimate>> estimates(@AuthenticationPrincipal Jwt jwt,
+            @RequestParam UUID slotId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(service.estimates(PredictionSecurity.tenant(jwt), slotId));
+    }
+
     @GetMapping("/predictions/no-show")
     ResponseEntity<List<PredictionService.Risk>> predict(@AuthenticationPrincipal Jwt jwt,
             @RequestParam UUID slotId, @RequestParam(required = false) UUID orderId) {

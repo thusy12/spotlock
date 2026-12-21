@@ -34,8 +34,42 @@ Specification only. Endpoints are grouped by owning service; the gateway exposes
 | POST | `/public/{tenantSlug}/waitlist` | public | Join waitlist `{ slotId, quantity, email }` | WL-2 |
 | GET | `/public/waitlist-offers/{offerId}?tenantSlug=demo-studio` | offer holder | Preview the group size, session and deadline | WL-3 |
 | POST | `/public/waitlist-offers/{offerId}/accept?tenantSlug=demo-studio` | offer holder | Accept → creates hold | WL-3 |
-| GET | `/waitlist?slotId` | STAFF+ | Waitlist with optional ML ranking | WL-4 |
+| GET | `/suggestions?slotId={uuid}` | MANAGER+ | Preview demand and waitlist suggestions | AI-2, AI-3, WL-4 |
+| POST | `/suggestions/{id}/apply` | MANAGER+ | Apply one reviewed proposal using a UUID in `Idempotency-Key` | AI-6 |
 | POST | `/waitlist/{slotId}/offers` | MANAGER+ | Send offers to selected entries | WL-3 |
+
+#### Manager suggestions
+
+The booking service owns both routes. The authenticated manager or owner reviews a
+single upcoming published session. The response contains the total spots requested by
+waiting groups and separate optional session and ranking proposals. Each proposal has its
+own ID. The preview records the input hash, rule or model version, actor and output in
+`suggestion_audit`. Invitations, customer contact details and access tokens are excluded.
+
+A schedule proposal requires a fully sold session at least 24 hours ahead and demand
+for at least half its capacity, rounded up, with a minimum of two spots. Holds do not
+count as sales. The proposed session follows the original immediately, using the
+offering duration and original capacity. It must fit the same venue day, avoid other
+slots, blackouts and schedule exceptions, and have an unambiguous start time. Approval
+creates an open slot and a `slot.created` outbox event. A recurring schedule also gets
+an ADD exception so its next refresh retains the new session.
+
+The current queue is first-come unless a manager has approved a different order.
+The booking service requests estimates from the AI service via
+`GET /internal/waitlist-estimates?slotId={uuid}` using the manager's bearer token.
+Ranking requires at least two waiting groups. The AI service uses tenant history,
+party size, time to the session and a common
+four-minute checkout assumption. These are group estimates. No personal attendance
+history or synthetic model is used to prioritize individuals. If every waiting group
+has an estimate, sort by estimated attendance descending, then by smaller group size.
+With missing estimates, use smaller groups first for the entire queue. Equal groups
+keep their current order. New entries follow the approved groups.
+
+Only the reviewer may apply a proposal. The server reloads the stored proposal and
+rechecks the session, queue and venue availability under locks. A successful apply
+or same-key retry returns 204. An expired preview (ten minutes), changed queue or
+conflicting key returns 409. Missing or inaccessible proposals return 404.
+Applying priority never sends an offer directly.
 
 #### Automatic waitlist offers
 
@@ -335,7 +369,6 @@ Planned endpoints
 
 | Method | Path | Who | Purpose |
 |---|---|---|---|
-| GET | `/suggestions` | MANAGER+ | Demand suggestions (extra sessions) |
 | POST | `/assistant/messages` | MANAGER+ | BYOK assistant (404 when not configured) |
 | PUT | `/settings/ai` | OWNER | Enable assistant, store encrypted BYOK key |
 | — | `/mcp` | tenant API token | MCP endpoint (streamable HTTP) with read-only tools |

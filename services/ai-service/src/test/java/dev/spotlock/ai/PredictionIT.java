@@ -149,6 +149,16 @@ class PredictionIT {
         mvc.perform(get(PATH).param("slotId", slot.toString()).header("Authorization", "Bearer staff"))
                 .andExpect(status().isOk());
         assertThat(audits(tenant)).singleElement().satisfies(row -> assertThat(row).containsEntry("training_source", "TENANT"));
+        var entry = UUID.randomUUID();
+        store.record(new FeatureEvent(tenant, UUID.randomUUID(), "waitlist.joined", entry, slot,
+                null, null, 2, now, null, null));
+        var path = "/internal/waitlist-estimates";
+        mvc.perform(get(path).header("Authorization", "Bearer staff")).andExpect(status().isForbidden());
+        var response = mvc.perform(get(path).header("Authorization", "Bearer owner").param("slotId", slot.toString()))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        var estimate = json.readTree(response.getContentAsString()).get(0);
+        assertThat(estimate.get("entryId").asString()).isEqualTo(entry.toString());
+        assertThat(estimate.get("attendance").asDouble()).isBetween(0.0, 1.0);
     }
 
     @Test

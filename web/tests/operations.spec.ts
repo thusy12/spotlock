@@ -154,3 +154,73 @@ test('owner reviews a no-show estimate without changing a booking', async ({ pag
   expect(reads).toBe(1)
   expect(writes).toEqual(['/predictions/' + sample.auditId + '/decision'])
 })
+
+for (const action of ['extra session', 'waitlist order', 'stale preview', 'staff access']) {
+  test('suggestions require explicit manager approval for ' + action, async ({ page }) => {
+    const role = action === 'staff access' ? 'STAFF' : action === 'extra session' ? 'OWNER' : 'MANAGER'
+    const claims = Buffer.from(JSON.stringify({ tenant_id: tenant, realm_access: { roles: [role] } })).toString('base64url')
+    const token = 'header.' + claims + '.signature'
+    await page.addInitScript(token => {
+      sessionStorage.setItem('oidc.user:http://localhost:8081/realms/spotlock:spotlock-web', JSON.stringify({
+        access_token: token, token_type: 'Bearer', profile: { sub: 'reviewer' }, expires_at: Date.now() / 1000 + 3600,
+      }))
+    }, token)
+    const today = new Date().toISOString().slice(0, 10)
+    const future = (hours: number) => new Date(Date.now() + hours * 3600000).toISOString()
+    const slot = { id: slotId, name: 'Pottery', capacity: 4, sold: 4, held: 0,
+      startsAt: future(48), endsAt: future(49), status: 'OPEN' }
+    const session = { id: randomUUID(), start: slot.endsAt, end: future(50), capacity: 4 }
+    const ranking = { id: randomUUID(), groups: [
+      { id: randomUUID(), position: 2, quantity: 2, attendance: 0.92 },
+      { id: randomUUID(), position: 1, quantity: 3, attendance: 0.78 },
+    ] }
+    const writes: string[] = []
+    let reviews = 0
+    await page.route('http://127.0.0.1:8080/**', route => {
+      const req = route.request()
+      if (req.method() === 'OPTIONS') return route.fallback()
+      const url = new URL(req.url())
+      expect(req.headers()['authorization']).toBe('Bearer ' + token)
+      if (req.method() === 'POST') {
+        writes.push(url.pathname)
+        const plan = action === 'extra session' ? session : ranking
+        expect(req.headers()['idempotency-key']).toBe(plan.id)
+        return route.fulfill({ status: action === 'stale preview' ? 409 : 204 })
+      }
+      if (url.pathname === '/slots') return route.fulfill({ json: { business: 'Studio', timeZone: 'UTC',
+        slug: 'studio', today, from: today, to: today, slots: [slot] } })
+      if (url.pathname === '/orders') return route.fulfill({ json: [] })
+      if (url.pathname === '/suggestions') {
+        expect(url.searchParams.get('slotId')).toBe(slotId)
+        reviews++
+        return route.fulfill({ json: { waiting: 5, session, ranking } })
+      }
+      return route.abort()
+    })
+    await page.goto(web + '/console')
+    await page.getByRole('button', { name: 'Bookings', exact: true }).click()
+    await expect(page.getByText('No matching bookings this week.')).toBeVisible()
+    const panel = page.getByText('Schedule and waitlist suggestions')
+    if (role === 'STAFF') {
+      await expect(panel).toHaveCount(0)
+      expect(reviews).toBe(0)
+      expect(writes).toEqual([])
+      return
+    }
+    await panel.click()
+    await page.getByLabel('Session for suggestions').selectOption(slotId)
+    await page.getByText('Review suggestions').click()
+    await expect(page.getByText(/Guests are waiting for 5 spots/)).toBeVisible()
+    await expect(page.getByText(/Current #2 .*92% estimated attendance/)).toBeVisible()
+    expect(reviews).toBe(1)
+    expect(writes).toEqual([])
+    const extra = action === 'extra session'
+    await page.getByText(extra ? 'Apply extra session' : 'Apply waitlist order').click()
+    if (action === 'stale preview') {
+      await expect(page.getByRole('alert')).toContainText('Review again')
+    } else {
+      await expect(page.getByText(extra ? /Extra session added/ : /Waitlist order updated/)).toBeVisible()
+    }
+    expect(writes).toEqual(['/suggestions/' + (extra ? session.id : ranking.id) + '/apply'])
+  })
+}

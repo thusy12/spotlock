@@ -19,7 +19,7 @@ spring:
             - id: booking-api
               uri: ${SPOTLOCK_BOOKING_URL:http://localhost:8082}
               predicates:
-                - Path=/public/{tenantSlug}/offerings,/public/{tenantSlug}/offerings/{id}/availability,/public/{tenantSlug}/holds,/public/{tenantSlug}/waitlist,/public/waitlist-offers/{id},/public/waitlist-offers/{id}/accept,/tenant,/tenants,/venues,/venues/**,/offerings,/offerings/**,/slots,/slots/**
+                - Path=/public/{tenantSlug}/offerings,/public/{tenantSlug}/offerings/{id}/availability,/public/{tenantSlug}/holds,/public/{tenantSlug}/waitlist,/public/waitlist-offers/{id},/public/waitlist-offers/{id}/accept,/suggestions,/suggestions/{id}/apply,/tenant,/tenants,/venues,/venues/**,/offerings,/offerings/**,/slots,/slots/**
               filters:
                 - name: RequestRateLimiter
                   args:

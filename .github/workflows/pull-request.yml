@@ -24,16 +24,21 @@ jobs:
           cache: maven
       - name: Check Docker for integration tests
         run: docker info --format '{{.ServerVersion}}'
+      - name: Select Maven
+        run: |
+          if ./mvnw --version; then
+            echo "MVN=./mvnw" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Maven wrapper unavailable. Using the runner's Maven installation."
+            mvn --version
+            echo "MVN=mvn" >> "$GITHUB_ENV"
+          fi
       - name: Build and run tests
         run: |
-          for attempt in 1 2 3; do
-            ./mvnw --version && break
-            sleep 5
-          done
-          ./mvnw --batch-mode --no-transfer-progress verify
+          "$MVN" --batch-mode --no-transfer-progress verify
       - name: Check no-show ranking offline
         run: >-
-          ./mvnw --offline --batch-mode --no-transfer-progress
+          "$MVN" --offline --batch-mode --no-transfer-progress
           -pl services/ai-service -am test
           -Dtest=NoShowModelTest,SyntheticHistoryTest -Dsurefire.failIfNoSpecifiedTests=false
       - name: Verify browser app

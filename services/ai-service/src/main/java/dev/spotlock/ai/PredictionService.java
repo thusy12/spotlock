@@ -8,6 +8,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
+import dev.spotlock.ai.application.port.out.PredictionPort;
 import dev.spotlock.ai.application.port.out.PredictionPort.Features;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,6 +27,41 @@ class PredictionService {
         this.jdbc = jdbc;
         this.models = models;
         this.json = json;
+    }
+
+    record Estimate(UUID entryId, double attendance, String version) {}
+
+    // Only the booking service knows which entries are still waiting. It applies the
+    // live filter and records the proposed order with the manager's decision.
+    @Transactional(readOnly = true)
+    public List<Estimate> estimates(UUID tenant, UUID slot) {
+        scope(tenant);
+        var starts = jdbc.query("""
+                SELECT starts_at FROM feature_event
+                WHERE tenant_id = ? AND slot_id = ? AND kind = 'order.confirmed'
+                  AND starts_at > statement_timestamp() ORDER BY occurred_at DESC LIMIT 1
+                """, (rs, i) -> rs.getTimestamp(1).toInstant(), tenant, slot);
+        if (starts.isEmpty()) {
+            return List.of();
+        }
+        var trained = models.forTenant(tenant);
+        if (!"TENANT".equals(trained.source())) {
+            return List.of();
+        }
+        var lead = Duration.between(java.time.Instant.now(), starts.getFirst());
+        if (lead.isNegative()) {
+            return List.of();
+        }
+        // Waitlisted groups have no checkout yet. Compare all groups at the same reference duration.
+        var scores = new java.util.HashMap<Integer, PredictionPort.Prediction>();
+        return jdbc.query("""
+                SELECT subject_id, quantity FROM feature_event
+                WHERE tenant_id = ? AND slot_id = ? AND kind = 'waitlist.joined'
+                """, (rs, i) -> {
+            var score = scores.computeIfAbsent(rs.getInt(2), size -> trained.model().noShow(tenant,
+                    new Features(size, Duration.ofMinutes(4), lead)));
+            return new Estimate(rs.getObject(1, UUID.class), 1 - score.probability(), score.modelVersion());
+        }, tenant, slot);
     }
 
     record Risk(UUID auditId, UUID orderId, double probability, List<String> reasons,
