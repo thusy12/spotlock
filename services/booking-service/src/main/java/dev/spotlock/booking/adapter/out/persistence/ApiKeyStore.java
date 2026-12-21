@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -27,8 +28,27 @@ public class ApiKeyStore {
     private static final SecureRandom RANDOM = new SecureRandom();
     private final JdbcTemplate jdbc;
 
-    public ApiKeyStore(JdbcTemplate jdbc) {
+    private final int freeLimit;
+    private final int proLimit;
+
+    public ApiKeyStore(JdbcTemplate jdbc, @Value("${spotlock.plan.free-keys:3}") int freeLimit,
+                       @Value("${spotlock.plan.pro-keys:25}") int proLimit) {
         this.jdbc = jdbc;
+        this.freeLimit = freeLimit;
+        this.proLimit = proLimit;
+    }
+
+    public record Plan(String name, int activeKeys, int keyLimit, boolean webhooks) {}
+
+    @Transactional
+    public Plan plan(UUID tenant) {
+        scope(tenant);
+        var name = jdbc.query("SELECT plan FROM tenant WHERE id=? FOR UPDATE", (rs, i) -> rs.getString(1), tenant)
+                .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        int active = jdbc.queryForObject("SELECT count(*) FROM business_api_key WHERE tenant_id=? AND revoked_at IS NULL",
+                Integer.class, tenant);
+        boolean pro = "PRO".equals(name);
+        return new Plan(name, active, pro ? proLimit : freeLimit, pro);
     }
 
     public record Access(UUID tenantId, Set<String> scopes) {}
@@ -44,7 +64,12 @@ public class ApiKeyStore {
         if (scopes == null || scopes.isEmpty() || scopes.stream().anyMatch(s -> s == null || !ALLOWED.contains(s))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose valid read scopes.");
         }
-        scope(tenant);
+        var plan = plan(tenant);
+        if (plan.activeKeys() >= plan.keyLimit() && !Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS(SELECT FROM business_api_key WHERE tenant_id=? AND request_key=?)",
+                Boolean.class, tenant, request))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Active API key limit reached.");
+        }
         var bytes = new byte[32];
         RANDOM.nextBytes(bytes);
         var token = "slk_" + HexFormat.of().formatHex(bytes);

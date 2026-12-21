@@ -70,6 +70,30 @@ public class SlotReportController {
                 .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
+    public record Refill(UUID slotId, long offered, long filled) {}
+
+    @GetMapping("/reports/refills")
+    @SecurityRequirement(name = "bearer")
+    @Transactional(readOnly = true)
+    public List<Refill> refills(@AuthenticationPrincipal Jwt jwt, @RequestParam LocalDate from,
+                                @RequestParam LocalDate to) {
+        if (!to.isAfter(from) || to.isAfter(from.plusDays(31))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        var tenant = TenantContext.from(jwt).orElseThrow().tenantId();
+        scope(tenant);
+        return jdbc.query("""
+                SELECT s.id, sum(w.quantity), coalesce(sum(w.quantity) FILTER (WHERE h.status='CONVERTED'),0)
+                FROM slot s JOIN tenant t ON t.id=s.tenant_id
+                JOIN waitlist_entry w ON w.tenant_id=s.tenant_id AND w.slot_id=s.id
+                LEFT JOIN booking_hold h ON h.tenant_id=w.tenant_id AND h.id=w.hold_id
+                WHERE s.tenant_id=? AND s.starts_at >= (?::date::timestamp AT TIME ZONE t.time_zone)
+                  AND s.starts_at < (?::date::timestamp AT TIME ZONE t.time_zone) AND w.status != 'WAITING'
+                GROUP BY s.id
+                """, (rs, i) -> new Refill(rs.getObject(1, UUID.class), rs.getLong(2), rs.getLong(3)),
+                tenant, from, to);
+    }
+
     public record WaitlistTotals(long groups, long spots) {}
 
     @SecurityRequirement(name = "businessKey")

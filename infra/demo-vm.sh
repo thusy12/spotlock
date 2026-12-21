@@ -24,8 +24,19 @@ PY
 chmod 644 infra/demo-realm.json
 dc=(sudo docker compose --env-file .env -p spotlock-demo -f infra/docker-compose.yml -f infra/demo.compose.yml --profile infra)
 "${dc[@]}" config -q
+# Init scripts do not run on an existing PostgreSQL volume.
+ensure_ai_database() {
+  "${dc[@]}" up -d --wait postgres
+  "${dc[@]}" exec -T postgres psql -X -v ON_ERROR_STOP=1 -U spotlock -d postgres <<'SQL'
+SELECT 'CREATE DATABASE spotlock_ai' WHERE NOT EXISTS (
+    SELECT 1 FROM pg_database WHERE datname = 'spotlock_ai'
+)
+\gexec
+SQL
+}
 case "${1:-private}" in
   private)
+    ensure_ai_database
     "${dc[@]}" stop caddy
     "${dc[@]}" up -d --build --wait notifications gateway
     ;;
@@ -38,6 +49,7 @@ case "${1:-private}" in
     else
       dc=(sudo env SPOTLOCK_STRIPE_TEST_KEY= SPOTLOCK_STRIPE_WEBHOOK_SECRET= "${dc[@]:1}")
     fi
+    ensure_ai_database
     "${dc[@]}" up -d --build --wait
     "${dc[@]}" exec -T caddy caddy reload --config /etc/caddy/Caddyfile
     ;;
@@ -48,4 +60,5 @@ for seed in demo-studio demo-checkout; do
   "${dc[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U spotlock -d spotlock_booking < "infra/$seed.sql"
 done
 curl -fsS http://127.0.0.1:18080/public/demo-studio/offerings | python3 -c 'import sys,json; assert any(row["name"]=="Studio Tour" for row in json.load(sys.stdin))'
+python3 infra/demo-mcp.py --vm
 "${dc[@]}" ps

@@ -1,6 +1,11 @@
 package dev.spotlock.booking;
 
 import java.time.LocalDate;
+import dev.spotlock.booking.adapter.in.messaging.WebhookListener;
+import dev.spotlock.booking.adapter.out.persistence.WebhookSender;
+import dev.spotlock.booking.adapter.out.persistence.WebhookStore;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.verify;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -28,7 +33,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties = {"spotlock.outbox.enabled=false", "spring.kafka.listener.auto-startup=false",
-        "spotlock.holds.expiry-initial-delay=PT1H",
+        "spotlock.holds.expiry-initial-delay=PT1H", "spotlock.webhook.initial-delay=PT1H",
         "SPOTLOCK_NOTIFICATION_SECRET=local-notification-test-key-32-bytes"})
 @Testcontainers
 @AutoConfigureMockMvc
@@ -47,6 +52,9 @@ class ApiKeyIT {
     @Autowired MockMvc mvc;
 
     @Autowired JsonMapper json;
+    @Autowired WebhookStore hooks;
+    @Autowired WebhookListener listener;
+    @MockitoBean WebhookSender sender;
     @MockitoBean JwtDecoder decoder;
     private final UUID tenant = UUID.randomUUID();
     private final UUID other = UUID.randomUUID();
@@ -67,6 +75,88 @@ class ApiKeyIT {
                 .claim("realm_access", Map.of("roles", List.of(role))).build();
     }
 
+
+    @Test
+    void freeLimitAllowsReplayAndProUnlocksMoreKeys() throws Exception {
+        var request = UUID.randomUUID();
+        var input = json.writeValueAsString("sessions:read");
+        issue(request, input, 201);
+        issue(UUID.randomUUID(), input, 201);
+        issue(UUID.randomUUID(), input, 201);
+        issue(request, input, 200);
+        mvc.perform(post("/api-keys").header("Authorization", "Bearer owner")
+                .header("Idempotency-Key", UUID.randomUUID()).contentType("application/json")
+                .content(json.writeValueAsString(Map.of("scopes", List.of("sessions:read")))))
+                .andExpect(status().isConflict());
+        jdbc.update("UPDATE tenant SET plan='PRO' WHERE id=?", tenant);
+        issue(UUID.randomUUID(), input, 201);
+        mvc.perform(get("/tenant/plan").header("Authorization", "Bearer owner"))
+                .andExpect(jsonPath("$.activeKeys").value(4)).andExpect(jsonPath("$.webhooks").value(true));
+    }
+
+    @Test
+    void webhooksAreScopedDeduplicatedRedactedAndRetried() throws Exception {
+        var url = "https://events.example.org/orders";
+        when(sender.permits(url)).thenReturn(true);
+        mvc.perform(post("/webhook-subscriptions").header("Authorization","Bearer manager"))
+                .andExpect(status().isForbidden());
+        var request = UUID.randomUUID();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> hooks.create(tenant, request, url))
+                .hasMessageContaining("403");
+        jdbc.update("UPDATE tenant SET plan='PRO' WHERE id=?", tenant);
+        var id = hooks.create(tenant, request, url).id();
+        assertThat(hooks.create(tenant, request, url).signingKey()).isNull();
+        var event = json.writeValueAsString(Map.of("version", 1, "type", "waitlist.offer-created",
+                "tenantId", tenant, "eventId", UUID.randomUUID(), "occurredAt", java.time.Instant.now().plusSeconds(1),
+                "payload", Map.of("slotId", slot, "token", "private", "email", "test@example.org")));
+        listener.receive(event);
+        listener.receive(event);
+        assertThat(hooks.history(other)).isEmpty();
+        assertThat(hooks.history(tenant)).hasSize(1);
+        when(sender.send(eq(tenant),eq(id),eq(url),anyString())).thenReturn(false,true);
+        listener.dispatch();
+        var body = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(sender).send(eq(tenant),eq(id),eq(url),body.capture());
+        assertThat(body.getValue()).contains(slot.toString()).doesNotContain("private","email","token");
+        assertThat(hooks.due()).extracting(WebhookStore.Key::tenant).doesNotContain(tenant);
+        jdbc.update("UPDATE webhook_delivery SET next_attempt=now() WHERE tenant_id=?", tenant);
+        listener.dispatch();
+        var result = hooks.history(tenant).getFirst();
+        assertThat(result.status()).isEqualTo("SENT");
+        assertThat(result.attempts()).isEqualTo(2);
+        jdbc.update("""
+                UPDATE webhook_delivery SET status='PENDING',next_attempt=now(),deadline=now()-interval '1 second'
+                WHERE tenant_id=? AND id=?
+                """, tenant, result.id());
+        listener.dispatch();
+        assertThat(hooks.history(tenant).getFirst().status()).isEqualTo("FAILED");
+        var retry = UUID.randomUUID();
+        hooks.replay(tenant, result.id(), retry);
+        hooks.replay(tenant, result.id(), retry);
+        listener.dispatch();
+        assertThat(hooks.history(tenant).getFirst().status()).isEqualTo("SENT");
+        hooks.remove(tenant, id);
+        assertThat(hooks.list(tenant)).isEmpty();
+    }
+
+    @Test
+    void onlyConvertedWaitlistSpotsCountAsRefills() throws Exception {
+        var hold = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO booking_hold(tenant_id,id,slot_id,quantity,idempotency_key,expires_at,status)
+                VALUES (?,?,?,2,'refilled',now(),'CONVERTED')
+                """, tenant, hold, slot);
+        jdbc.update("""
+                INSERT INTO waitlist_entry(tenant_id,id,slot_id,email,quantity,request_key,status,hold_id,offer_token,expires_at)
+                VALUES (?,gen_random_uuid(),?,'a@example.org',2,'a','ACCEPTED',?,gen_random_uuid(),now()),
+                       (?,gen_random_uuid(),?,'b@example.org',1,'b','EXPIRED',null,gen_random_uuid(),now())
+                """, tenant, slot, hold, tenant, slot);
+        var day = LocalDate.now(java.time.ZoneOffset.UTC);
+        mvc.perform(get("/reports/refills").header("Authorization","Bearer manager")
+                .param("from", day.minusDays(1).toString()).param("to", day.plusDays(4).toString()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].offered").value(3))
+                .andExpect(jsonPath("$[0].filled").value(2));
+    }
 
     private record Key(UUID id, String token) {}
 

@@ -337,6 +337,17 @@ The worker reads retained events on its first start. A missing hold or schedule 
 corresponding duration null. An empty check-in count alone cannot establish a no-show.
 Run `.\mvnw.cmd -pl services/ai-service -am verify` with Docker for an isolated Kafka and PostgreSQL test.
 
+### Reports, monthly usage and webhooks
+
+Sign in as a manager or owner. Open **Bookings > Reports and usage** and
+select the week with the previous and next controls. Download the CSV for
+offering-level occupancy, net revenue, no-shows and waitlist refills. Monthly
+usage uses UTC. Ticket counts begin with the issuance timestamp migration.
+
+Owners can check key limits. PRO owners can subscribe approved HTTPS endpoints
+and replay failed deliveries. See [plan and report definitions](docs/05-api-and-events.md#business-plan-and-reports)
+and [webhook setup](docs/05-api-and-events.md#webhooks-to-tenants).
+
 ### Business API keys
 
 Owners can issue a read-only key with `POST /api-keys` for session reports,
@@ -350,6 +361,13 @@ See [business API keys](docs/05-api-and-events.md#business-api-keys) for scopes 
 Start booking-service, ai-service and the gateway with PostgreSQL, Redis and
 the usual local infrastructure. The reporting tools need a Spotlock business
 key. The optional Anthropic drafting key is separate.
+
+On Windows with Node 22+ and WinGet, run `node infra/setup-claude.mjs --install`
+from the repository root to install Claude Desktop and add the Spotlock bridge.
+For an existing installation, quit Claude Desktop and run
+`node infra/setup-claude.mjs --config "<path to claude_desktop_config.json>"`
+using the path shown in Developer settings. The script leaves existing servers
+in place. If you use the script, skip the manual configuration in step 2.
 
 1. Issue a business key with `sessions:read` for occupancy. Add `waitlist:read`
    and `risks:read` only if needed. Store the secret in the environment variable
@@ -385,6 +403,10 @@ the gateway uses a different port from 8080.
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"occupancy","arguments":{}}}
 '@ | node infra/mcp-stdio.mjs
 ```
+
+For a read-only local check with the same business key, run
+`python infra/demo-mcp.py --local`. The [Phase 5 rehearsal](docs/07-cost-and-deployment.md#phase-5-local-rehearsal)
+covers the model checks and the Claude Desktop recording.
 
 See the [MCP tools](docs/05-api-and-events.md#read-only-mcp) and
 [optional drafting assistant](docs/05-api-and-events.md#optional-drafting-assistant)

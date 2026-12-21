@@ -29,6 +29,18 @@ class PredictionService {
         this.json = json;
     }
 
+    record Usage(String month, long predictions, long drafts) {}
+
+    @Transactional(readOnly = true)
+    public List<Usage> usage(UUID tenant) {
+        scope(tenant);
+        return jdbc.query("""
+                SELECT to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM'),
+                       count(*) FILTER (WHERE kind='prediction'), count(*) FILTER (WHERE kind='draft')
+                FROM ai_usage_event WHERE tenant_id=? GROUP BY 1 ORDER BY 1 DESC
+                """, (rs, i) -> new Usage(rs.getString(1), rs.getLong(2), rs.getLong(3)), tenant);
+    }
+
     record Estimate(UUID entryId, double attendance, String version) {}
 
     // Only the booking service knows which entries are still waiting. It applies the

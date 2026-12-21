@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { SlotReport } from './booking'
 import { NoShowRisk } from './NoShowRisk'
+import { BusinessReports } from './BusinessReports'
 import { Suggestions } from './Suggestions'
 import { WalkIn } from './WalkIn'
 import { remind, loadBookings, resend, staffCancellation, type RefundChoice, type Booking } from './bookings'
@@ -72,6 +73,7 @@ export function BookingsPanel({ report, base, token, account }: Readonly<Props>)
     [row.name, row.email, names.get(row.slotId), row.id].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   return <section className="booking-panel">
     <h1>Bookings</h1>
+    <BusinessReports key={account + report.slug} report={report} base={base} token={token} account={account} />
     <Suggestions key={account + report.slug + from} report={report} base={base} token={token} account={account} />
     <WalkIn key={account + from} report={report} base={base} token={token} account={account} />
     {reminder.error && <p role="alert">{reminder.error.message}</p>}

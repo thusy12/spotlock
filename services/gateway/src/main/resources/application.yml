@@ -19,7 +19,7 @@ spring:
             - id: booking-api
               uri: ${SPOTLOCK_BOOKING_URL:http://localhost:8082}
               predicates:
-                - Path=/public/{tenantSlug}/offerings,/public/{tenantSlug}/offerings/{id}/availability,/public/{tenantSlug}/holds,/public/{tenantSlug}/waitlist,/public/waitlist-offers/{id},/public/waitlist-offers/{id}/accept,/api-keys,/api-keys/{id},/suggestions,/suggestions/{id}/apply,/tenant,/tenants,/venues,/venues/**,/offerings,/offerings/**,/slots,/slots/**
+                - Path=/public/{tenantSlug}/offerings,/public/{tenantSlug}/offerings/{id}/availability,/public/{tenantSlug}/holds,/public/{tenantSlug}/waitlist,/public/waitlist-offers/{id},/public/waitlist-offers/{id}/accept,/tenant/plan,/reports/refills,/webhook-subscriptions,/webhook-subscriptions/{id},/webhook-deliveries,/webhook-deliveries/{id}/replay,/api-keys,/api-keys/{id},/suggestions,/suggestions/{id}/apply,/tenant,/tenants,/venues,/venues/**,/offerings,/offerings/**,/slots,/slots/**
               filters:
                 - name: RequestRateLimiter
                   args:
@@ -60,7 +60,7 @@ spring:
             - id: prediction-read
               uri: ${SPOTLOCK_AI_URL:http://localhost:8085}
               predicates:
-                - Path=/predictions/no-show,/mcp
+                - Path=/usage/ai,/predictions/no-show,/mcp
                 - Method=GET
               filters:
                 - name: RequestRateLimiter
@@ -84,7 +84,7 @@ spring:
             - id: guest-tickets
               uri: ${SPOTLOCK_ORDER_URL:http://localhost:8083}
               predicates:
-                - Path=/check-ins/manifest,/public/orders/{id},/public/orders/{id}/cancel,/orders,/orders/{id}/cancel
+                - Path=/reports/sales,/usage/orders,/check-ins/manifest,/public/orders/{id},/public/orders/{id}/cancel,/orders,/orders/{id}/cancel
                 - Method=GET
               filters:
                 - name: RequestRateLimiter

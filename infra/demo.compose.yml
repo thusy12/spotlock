@@ -43,11 +43,27 @@ services:
     environment:
       <<: *core
       SPOTLOCK_NOTIFICATION_SECRET: ${SPOTLOCK_NOTIFICATION_SECRET:?required}
+      SPOTLOCK_AI_URL: http://ai:8085
       BOOKING_DB_URL: jdbc:postgresql://postgres:5432/spotlock_booking
     depends_on:
       postgres: {condition: service_healthy}
       kafka: {condition: service_healthy}
       keycloak: {condition: service_healthy}
+
+  ai:
+    <<: *app
+    build:
+      context: ../services/ai-service/target
+      dockerfile: ../../../infra/Dockerfile
+    environment:
+      <<: *core
+      AI_DB_URL: jdbc:postgresql://postgres:5432/spotlock_ai
+      SPOTLOCK_BOOKING_URL: http://booking:8082
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+      keycloak: {condition: service_healthy}
+      booking: {condition: service_started}
 
   orders:
     <<: *app
@@ -87,11 +103,12 @@ services:
       dockerfile: ../../../infra/Dockerfile
     environment:
       SPOTLOCK_REDIS_HOST: redis
+      SPOTLOCK_AI_URL: http://ai:8085
       SPOTLOCK_BOOKING_URL: http://booking:8082
       SPOTLOCK_ORDER_URL: http://orders:8083
       SPOTLOCK_ISSUER_URI: http://keycloak:8080/realms/spotlock
       SPOTLOCK_GATEWAY_ALLOWED_ORIGINS: https://${PAGES_HOST:-demo.invalid}
-    depends_on: [orders, redis]
+    depends_on: [orders, redis, ai]
 
   caddy:
     image: caddy:2-alpine

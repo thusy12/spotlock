@@ -34,6 +34,8 @@ class GatewaySecurity {
                         .pathMatchers(HttpMethod.POST, "/assistant/messages").authenticated()
                         // Booking authenticates X-API-Key on these two read-only routes.
                         .pathMatchers(HttpMethod.GET, "/api/slots", "/api/slots/*/waitlist").permitAll()
+                        .pathMatchers("/reports/*", "/usage/*", "/tenant/plan", "/webhook-subscriptions",
+                                "/webhook-subscriptions/*", "/webhook-deliveries", "/webhook-deliveries/*/replay").authenticated()
                         .pathMatchers("/api-keys", "/api-keys/*").authenticated()
                         .pathMatchers(HttpMethod.GET, "/suggestions", "/predictions/no-show").authenticated()
                         .pathMatchers(HttpMethod.POST, "/suggestions/*/apply", "/predictions/*/decision").authenticated()

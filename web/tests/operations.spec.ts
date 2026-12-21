@@ -224,3 +224,49 @@ for (const action of ['extra session', 'waitlist order', 'stale preview', 'staff
     expect(writes).toEqual(['/suggestions/' + (extra ? session.id : ranking.id) + '/apply'])
   })
 }
+
+test('owner downloads weekly report and sees usage and failed webhook replay', async ({ page }) => {
+  const claims = Buffer.from(JSON.stringify({ tenant_id: tenant, realm_access: { roles: ['OWNER'] } })).toString('base64url')
+  await page.addInitScript(token => {
+    sessionStorage.setItem('oidc.user:http://localhost:8081/realms/spotlock:spotlock-web', JSON.stringify({
+      access_token: token, token_type: 'Bearer', profile: { sub: 'owner' }, expires_at: Date.now() / 1000 + 3600,
+    }))
+  }, 'header.' + claims + '.signature')
+  let replayed = false
+  const data: Record<string, unknown> = {
+    '/slots': { business: 'Studio', timeZone: 'UTC', slug: 'studio', today: '2026-12-21', from: '2026-12-21',
+      to: '2026-12-28', slots: [{ id: slotId, name: 'Pottery', offeringId: id, startsAt, endsAt: startsAt,
+        sold: 2, capacity: 4, held: 0, status: 'OPEN' }] },
+    '/orders': [], '/webhook-subscriptions': [],
+    '/reports/sales': [{ slotId, currency: 'USD', net: '19.90', eligible: 2, missed: 1 }],
+    '/reports/refills': [{ slotId, offered: 4, filled: 1 }],
+    '/tenant/plan': { name: 'PRO', activeKeys: 1, keyLimit: 25, webhooks: true },
+    '/usage/orders': [{ month: '2026-12', bookings: 1, tickets: 2 }],
+    '/usage/ai': [{ month: '2026-12', predictions: 3, drafts: 4 }],
+  }
+  await page.route('http://127.0.0.1:8080/**', route => {
+    const req = route.request()
+    if (req.method() === 'OPTIONS') return route.fallback()
+    const path = new URL(req.url()).pathname
+    if (path === '/webhook-deliveries/' + id + '/replay') {
+      expect(req.headers()['idempotency-key']).toBeTruthy()
+      replayed = true
+      return route.fulfill({ status: 202 })
+    }
+    if (path === '/webhook-deliveries') return route.fulfill({ json: [
+      { id, type: 'order.confirmed', active: true, attempts: 2, status: replayed ? 'PENDING' : 'FAILED' },
+    ] })
+    return path in data ? route.fulfill({ json: data[path] }) : route.abort()
+  })
+  await page.goto(web + '/console')
+  await page.getByRole('button', { name: 'Bookings', exact: true }).click()
+  await page.getByText('Reports and usage').click()
+  await expect(page.getByText('USD 19.90')).toBeVisible()
+  await expect(page.getByText('25.00%')).toBeVisible()
+  await expect(page.getByText(/3 predictions.*4 drafts/)).toBeVisible()
+  const download = page.waitForEvent('download')
+  await page.getByText('Download CSV').click()
+  expect((await download).suggestedFilename()).toBe('spotlock-2026-12-21.csv')
+  await page.getByText('Replay', { exact: true }).click()
+  await expect(page.getByText(/order.confirmed.*PENDING/)).toBeVisible()
+})

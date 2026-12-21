@@ -24,6 +24,11 @@ class PredictionController {
         this.service = service;
     }
 
+    @GetMapping("/usage/ai")
+    List<PredictionService.Usage> usage(@AuthenticationPrincipal Jwt jwt) {
+        return service.usage(PredictionSecurity.tenant(jwt));
+    }
+
     @GetMapping("/internal/waitlist-estimates")
     ResponseEntity<List<PredictionService.Estimate>> estimates(@AuthenticationPrincipal Jwt jwt,
             @RequestParam UUID slotId) {
