@@ -19,7 +19,19 @@ spring:
             - id: booking-api
               uri: ${SPOTLOCK_BOOKING_URL:http://localhost:8082}
               predicates:
-                - Path=/public/{tenantSlug}/offerings,/public/{tenantSlug}/offerings/{id}/availability,/public/{tenantSlug}/holds,/public/{tenantSlug}/waitlist,/public/waitlist-offers/{id},/public/waitlist-offers/{id}/accept,/suggestions,/suggestions/{id}/apply,/tenant,/tenants,/venues,/venues/**,/offerings,/offerings/**,/slots,/slots/**
+                - Path=/public/{tenantSlug}/offerings,/public/{tenantSlug}/offerings/{id}/availability,/public/{tenantSlug}/holds,/public/{tenantSlug}/waitlist,/public/waitlist-offers/{id},/public/waitlist-offers/{id}/accept,/api-keys,/api-keys/{id},/suggestions,/suggestions/{id}/apply,/tenant,/tenants,/venues,/venues/**,/offerings,/offerings/**,/slots,/slots/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: '#{@gatewayKeyResolver}'
+                    redis-rate-limiter.replenishRate: ${SPOTLOCK_RATE_PER_SECOND:20}
+                    redis-rate-limiter.burstCapacity: ${SPOTLOCK_RATE_BURST:40}
+                    redis-rate-limiter.requestedTokens: ${SPOTLOCK_RATE_REQUESTED_TOKENS:1}
+            - id: business-reports
+              uri: ${SPOTLOCK_BOOKING_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/slots,/api/slots/{id}/waitlist
+                - Method=GET
               filters:
                 - name: RequestRateLimiter
                   args:
