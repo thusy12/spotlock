@@ -9,7 +9,12 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 import java.util.UUID;
 
+import dev.spotlock.booking.adapter.out.persistence.ApiKeyStore;
 import dev.spotlock.booking.config.TenantContext;
+import io.swagger.v3.oas.annotations.enums.SecuritySchemeIn;
+import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
+import io.swagger.v3.oas.annotations.security.SecurityScheme;
+import org.springframework.web.bind.annotation.PathVariable;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,7 +26,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-@SecurityRequirement(name = "bearer")
+@SecurityScheme(name = "businessKey", type = SecuritySchemeType.APIKEY, in = SecuritySchemeIn.HEADER, paramName = "X-API-Key")
 @RestController
 public class SlotReportController {
     private final JdbcTemplate jdbc;
@@ -30,13 +35,48 @@ public class SlotReportController {
         this.jdbc = jdbc;
     }
 
+    @SecurityRequirement(name = "businessKey")
+    @GetMapping("/api/slots/{id}/waitlist")
+    @Transactional(readOnly = true)
+    public WaitlistTotals totals(@AuthenticationPrincipal ApiKeyStore.Access access, @PathVariable UUID id) {
+        var tenant = access.tenantId();
+        scope(tenant);
+        return jdbc.query("""
+                SELECT count(w.quantity), COALESCE(sum(w.quantity), 0)
+                FROM slot s LEFT JOIN waitlist_entry w
+                  ON w.tenant_id = s.tenant_id AND w.slot_id = s.id AND w.status = 'WAITING'
+                WHERE s.tenant_id = ? AND s.id = ? GROUP BY s.id
+                """, (row, index) -> new WaitlistTotals(row.getLong(1), row.getLong(2)), tenant, id)
+                .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    public record WaitlistTotals(long groups, long spots) {}
+
+    @SecurityRequirement(name = "businessKey")
+    @GetMapping("/api/slots")
+    @Transactional(readOnly = true)
+    public SlotReport sessions(@AuthenticationPrincipal ApiKeyStore.Access access,
+            @RequestParam(required = false) UUID offeringId, @RequestParam(required = false) LocalDate from,
+            @RequestParam(required = false) LocalDate to) {
+        return report(access.tenantId(), offeringId, from, to);
+    }
+
+    @SecurityRequirement(name = "bearer")
     @GetMapping("/slots")
     @Transactional(readOnly = true)
     public SlotReport report(@AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) UUID offeringId,
             @RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to) {
         var tenant = TenantContext.from(jwt).orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN)).tenantId();
+        return report(tenant, offeringId, from, to);
+    }
+
+    private void scope(UUID tenant) {
         jdbc.execute("SET LOCAL ROLE spotlock_booking_runtime");
         jdbc.queryForObject("SELECT set_config('spotlock.tenant_id', ?, true)", String.class, tenant.toString());
+    }
+
+    private SlotReport report(UUID tenant, UUID offeringId, LocalDate from, LocalDate to) {
+        scope(tenant);
         var business = jdbc.query("SELECT name, time_zone, slug FROM tenant WHERE id = ?",
                 (row, index) -> new Business(row.getString(1), ZoneId.of(row.getString(2)), row.getString(3)), tenant)
                 .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));

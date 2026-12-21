@@ -43,7 +43,7 @@ public class BookingSecurity {
                         .requestMatchers("/internal/notifications/{tenant}/sessions/{slot}",
                                 "/internal/notifications/{tenant}/offers/{id}").permitAll()
                         .requestMatchers(HttpMethod.GET, "/internal/holds/{id}").hasAuthority("CHECKOUT_HOLD_READ")
-                        .requestMatchers("/tenant", "/tenant/**", "/tenants").hasRole("OWNER")
+                        .requestMatchers("/api-keys", "/api-keys/{id}", "/tenant", "/tenant/**", "/tenants").hasRole("OWNER")
                         .requestMatchers(HttpMethod.GET, "/slots", "/slots/**").hasAnyRole("OWNER", "MANAGER", "STAFF")
                         .requestMatchers(HttpMethod.GET, "/suggestions").hasAnyRole("OWNER", "MANAGER")
                         .requestMatchers(HttpMethod.POST, "/suggestions/{id}/apply").hasAnyRole("OWNER", "MANAGER")
@@ -77,7 +77,7 @@ public class BookingSecurity {
                 .toList();
     }
 
-    private static void writeProblem(HttpServletResponse response, int status, String title, String detail)
+    static void writeProblem(HttpServletResponse response, int status, String title, String detail)
             throws IOException {
         response.setStatus(status);
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);

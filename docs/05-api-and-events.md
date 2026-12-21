@@ -18,6 +18,38 @@ Specification only. Endpoints are grouped by owning service; the gateway exposes
 
 ## booking-service
 
+### Business API keys
+
+The gateway currently serves these paths without a version prefix. Only an owner
+signed in with a Keycloak bearer token can manage keys for their business.
+
+| Method | Path | Result |
+|---|---|---|
+| POST | `/api-keys` | Send a fresh UUID in `Idempotency-Key` and a JSON body such as `{"scopes":["sessions:read","waitlist:read"]}`. Returns 201 with `id` and a one-time `token`. |
+| GET | `/api-keys` | Lists IDs, scopes, creation times and revocation times. Secrets and hashes are excluded. |
+| DELETE | `/api-keys/{id}` | Revokes the key. Repeated deletes return 204 and preserve the original revocation time. Another business's key returns 404. |
+
+Choose one or both scopes. Empty or unknown scopes return 400. Repeating the same
+creation request returns 200 with the same ID and no usable token. Reusing the
+request ID with different scopes returns 409. If the original response was lost,
+revoke the key and create a replacement with a new request ID.
+
+Send the token in `X-API-Key` from a server over HTTPS. Keep it out of browser
+code, URLs and logs. The service stores a SHA-256 digest of a random 32-byte
+credential and looks up the active key on each request. The matching record
+supplies the tenant for the read. No tenant input is needed.
+
+| Scope | GET path | Data |
+|---|---|---|
+| `sessions:read` | `/api/slots` | Same report and date filters as the staff session list |
+| `waitlist:read` | `/api/slots/{id}/waitlist` | Waiting groups and requested spots as `groups` and `spots`, excluding offered or expired entries |
+
+A missing, invalid or revoked key returns 401. A valid key missing the required
+scope returns 403. A waitlist outside the key's tenant returns 404. API keys
+do not grant staff roles or authorize writes.
+
+### Booking routes
+
 | Method | Path | Who | Purpose | Req IDs |
 |---|---|---|---|---|
 | POST | `/tenants` | signed-in user | Create tenant (becomes OWNER) | TEN-1 |

@@ -337,6 +337,14 @@ The worker reads retained events on its first start. A missing hold or schedule 
 corresponding duration null. An empty check-in count alone cannot establish a no-show.
 Run `.\mvnw.cmd -pl services/ai-service -am verify` with Docker for an isolated Kafka and PostgreSQL test.
 
+### Business API keys
+
+Owners can issue a read-only key with `POST /api-keys` for session reports,
+waitlist totals or both. Save the token when it is issued. Send it from a server
+in the `X-API-Key` header. Use `GET /api-keys` to find its ID and
+`DELETE /api-keys/{id}` to revoke it.
+See [business API keys](docs/05-api-and-events.md#business-api-keys) for scopes and retry behavior.
+
 ### Review schedule and waitlist suggestions
 
 Sign in as a manager or owner and open **Console > Bookings > Schedule and waitlist suggestions**.

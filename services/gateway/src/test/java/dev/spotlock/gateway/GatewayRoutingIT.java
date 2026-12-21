@@ -68,6 +68,9 @@ class GatewayRoutingIT {
                 .header("alg", "RS256").subject("demo-owner").build()));
         assertThat(send(request("/venues").header("Authorization", "Bearer demo-token")).body()).startsWith("/venues|");
 
+        assertThat(send(request("/api-keys").header("X-API-Key", "test-key")).statusCode()).isEqualTo(401);
+        assertThat(send(request("/api/slots").header("X-API-Key", "test-key")).statusCode()).isEqualTo(200);
+        assertThat(send(request("/api/slots/example/waitlist")).statusCode()).isEqualTo(429);
         var response = send(request("/public/demo/offerings").header("X-Correlation-Id", "demo-trace"));
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.body()).isEqualTo("/public/demo/offerings|demo-trace");
@@ -94,6 +97,11 @@ class GatewayRoutingIT {
             var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/", exchange -> {
                 try (exchange) {
+                    if (exchange.getRequestURI().getPath().equals("/api/slots")
+                            && !"test-key".equals(exchange.getRequestHeaders().getFirst("X-API-Key"))) {
+                        exchange.sendResponseHeaders(401, -1);
+                        return;
+                    }
                     var trace = exchange.getRequestHeaders().getFirst("X-Correlation-Id");
                     var body = (exchange.getRequestURI().getPath() + "|" + trace).getBytes(StandardCharsets.UTF_8);
                     exchange.sendResponseHeaders(200, body.length);
