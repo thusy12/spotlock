@@ -26,12 +26,13 @@ class ApiKeySecurity {
     @Bean
     @Order(1)
     SecurityFilterChain businessReads(HttpSecurity http, ApiKeyStore keys) throws Exception {
-        return http.securityMatcher("/api/slots", "/api/slots/**")
+        return http.securityMatcher("/internal/api-key", "/api/slots", "/api/slots/**")
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .addFilterBefore(new KeyFilter(keys), AnonymousAuthenticationFilter.class)
                 .authorizeHttpRequests(routes -> routes
-                        .requestMatchers(HttpMethod.GET, "/api/slots").hasAuthority(ApiKeyStore.SESSIONS)
+                        .requestMatchers(HttpMethod.GET, "/internal/api-key").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/slots", "/api/slots/{id}").hasAuthority(ApiKeyStore.SESSIONS)
                         .requestMatchers(HttpMethod.GET, "/api/slots/{id}/waitlist").hasAuthority(ApiKeyStore.WAITLIST)
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors

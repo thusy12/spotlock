@@ -1,6 +1,10 @@
 package dev.spotlock.ai;
 
 import java.time.Instant;
+import dev.spotlock.ai.application.port.out.AssistantPort;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.web.server.ResponseStatusException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -43,6 +47,7 @@ class PredictionIT {
     }
 
     @Autowired FeatureStore store;
+    @Autowired PredictionService predictions;
     @Autowired JdbcTemplate jdbc;
     @Autowired TransactionTemplate transactions;
     @Autowired WebApplicationContext context;
@@ -85,6 +90,36 @@ class PredictionIT {
     }
 
     @Test
+    void configuredAssistantIsTenantBoundAndRetriesDoNotGenerateAnotherDraft() {
+        var providers = new StaticListableBeanFactory();
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        providers.addBean("stub", (AssistantPort) (model, prompt) -> "draft " + calls.incrementAndGet());
+        var controller = new AssistantController(jdbc, providers.getBeanProvider(AssistantPort.class),
+                tenant.toString(), "fixture");
+        var request = UUID.randomUUID();
+        var message = new AssistantController.Message("Explain these numbers.");
+        var owner = user(tenant, "OWNER");
+        for (int i = 0; i < 2; i++) {
+            var result = transactions.execute(tx -> controller.draft(owner, message, request));
+            assertThat(result.draft()).isEqualTo("draft 1");
+        }
+        assertThatThrownBy(() -> transactions.execute(tx -> controller.draft(owner,
+                new AssistantController.Message("Another request"), request)))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("409");
+        assertThatThrownBy(() -> controller.draft(user(UUID.randomUUID(), "OWNER"), message, request))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
+        assertThat(calls.get()).isOne();
+    }
+
+    @Test
+    void disabledAssistantRequiresManagerAndReturnsNotFound() throws Exception {
+        mvc.perform(post("/assistant/messages").header("Authorization", "Bearer staff"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/assistant/messages").header("Authorization", "Bearer owner"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void rejectsUnauthorizedAndCrossTenantRequestsBeforeScoring() throws Exception {
         mvc.perform(get(PATH)).andExpect(status().isUnauthorized());
         mvc.perform(get(PATH).header("Authorization", "Bearer guest")).andExpect(status().isForbidden());
@@ -99,6 +134,9 @@ class PredictionIT {
                 .header("Authorization", "Bearer owner")).andExpect(status().isOk()).andReturn().getResponse();
         assertThat(response.getHeader("Cache-Control")).contains("no-store");
         var risk = json.readTree(response.getContentAsString()).get(0);
+        assertThat(predictions.sessionRisks(tenant, List.of(slot))).singleElement()
+                .satisfies(row -> assertThat(row.averageProbability()).isEqualTo(risk.get("probability").asDouble()));
+        assertThat(predictions.sessionRisks(UUID.randomUUID(), List.of(slot))).isEmpty();
         var audit = audits(tenant).getFirst();
         assertThat(audit).containsEntry("order_id", order).containsEntry("requested_by", "OWNER")
                 .containsEntry("training_source", "SYNTHETIC").containsEntry("decision", null);

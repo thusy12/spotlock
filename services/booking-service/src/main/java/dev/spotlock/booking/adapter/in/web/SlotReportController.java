@@ -35,6 +35,26 @@ public class SlotReportController {
         this.jdbc = jdbc;
     }
 
+    @io.swagger.v3.oas.annotations.Hidden
+    @GetMapping("/internal/api-key")
+    public ApiKeyStore.Access identity(@AuthenticationPrincipal ApiKeyStore.Access access) {
+        return access;
+    }
+
+    @SecurityRequirement(name = "businessKey")
+    @GetMapping("/api/slots/{id}")
+    @Transactional(readOnly = true)
+    public ReportSlot details(@AuthenticationPrincipal ApiKeyStore.Access access, @PathVariable UUID id) {
+        scope(access.tenantId());
+        return jdbc.query("""
+                SELECT s.id, s.offering_id, o.name, o.type, s.starts_at, s.ends_at,
+                       s.capacity, s.sold, s.held, s.status
+                FROM slot s JOIN offering o ON o.tenant_id = s.tenant_id AND o.id = s.offering_id
+                WHERE s.tenant_id = ? AND s.id = ?
+                """, SlotReportController::slotRow, access.tenantId(), id)
+                .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
     @SecurityRequirement(name = "businessKey")
     @GetMapping("/api/slots/{id}/waitlist")
     @Transactional(readOnly = true)
@@ -93,14 +113,18 @@ public class SlotReportController {
                 WHERE s.tenant_id = ? AND s.starts_at >= ? AND s.starts_at < ?
                   AND (CAST(? AS uuid) IS NULL OR s.offering_id = ?)
                 ORDER BY s.starts_at, o.name, s.id
-                """, (row, index) -> new ReportSlot(row.getObject("id", UUID.class),
-                row.getObject("offering_id", UUID.class), row.getString("name"), row.getString("type"),
-                row.getObject("starts_at", OffsetDateTime.class).toInstant(),
-                row.getObject("ends_at", OffsetDateTime.class).toInstant(), row.getInt("capacity"),
-                row.getInt("sold"), row.getInt("held"), row.getString("status")),
+                """, SlotReportController::slotRow,
                 tenant, start.atStartOfDay(business.zone()).toOffsetDateTime(),
                 end.atStartOfDay(business.zone()).toOffsetDateTime(), offeringId, offeringId);
         return new SlotReport(business.name(), business.slug(), business.zone().getId(), today, start, end, slots);
+    }
+
+    private static ReportSlot slotRow(java.sql.ResultSet row, int index) throws java.sql.SQLException {
+        return new ReportSlot(row.getObject("id", UUID.class),
+                row.getObject("offering_id", UUID.class), row.getString("name"), row.getString("type"),
+                row.getObject("starts_at", OffsetDateTime.class).toInstant(),
+                row.getObject("ends_at", OffsetDateTime.class).toInstant(), row.getInt("capacity"),
+                row.getInt("sold"), row.getInt("held"), row.getString("status"));
     }
 
     private record Business(String name, ZoneId zone, String slug) {}

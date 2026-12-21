@@ -122,6 +122,25 @@ class PredictionService {
         }
     }
 
+    record SessionRisk(UUID slotId, String source, long assessed, double averageProbability) {}
+
+    // MCP reads the last recorded score per active order and never generates a new assessment.
+    @Transactional(readOnly = true)
+    public List<SessionRisk> sessionRisks(UUID tenant, List<UUID> slots) {
+        scope(tenant);
+        return jdbc.query("""
+                SELECT slot_id, training_source, count(*), avg(probability) FROM (
+                    SELECT DISTINCT ON (p.order_id) p.slot_id, p.training_source, p.probability
+                    FROM prediction_audit p JOIN booking_features f
+                      ON f.tenant_id = p.tenant_id AND f.order_id = p.order_id AND f.slot_id = p.slot_id
+                    WHERE p.tenant_id = ? AND p.slot_id = ANY (?::uuid[])
+                      AND f.converted AND NOT f.cancelled AND NOT f.failed AND f.checked_in = 0
+                    ORDER BY p.order_id, p.created_at DESC, p.id
+                ) latest GROUP BY slot_id, training_source ORDER BY slot_id, training_source
+                """, (rs, i) -> new SessionRisk(rs.getObject(1, UUID.class), rs.getString(2),
+                rs.getLong(3), rs.getDouble(4)), tenant, slots.toArray(UUID[]::new));
+    }
+
     private record Review(String decision, UUID key) {}
 
     private void scope(UUID tenant) {
