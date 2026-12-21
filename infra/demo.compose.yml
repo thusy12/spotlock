@@ -44,8 +44,10 @@ services:
       <<: *core
       SPOTLOCK_NOTIFICATION_SECRET: ${SPOTLOCK_NOTIFICATION_SECRET:?required}
       SPOTLOCK_AI_URL: http://ai:8085
+      SPOTLOCK_REDIS_HOST: redis
       BOOKING_DB_URL: jdbc:postgresql://postgres:5432/spotlock_booking
     depends_on:
+      redis: {condition: service_healthy}
       postgres: {condition: service_healthy}
       kafka: {condition: service_healthy}
       keycloak: {condition: service_healthy}

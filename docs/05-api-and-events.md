@@ -200,7 +200,32 @@ a unique ID and a unique combination of section, row and positive seat
 number. Each zone must exactly match a unique price tier name.
 `accessible` defaults to false. Use the same request format with
 `PUT /offerings/{id}` to replace the map. Other offering types omit
-`seatMap`. Seated events stay in draft until assigned-seat holds are available.
+`seatMap`. To publish, set `status` to `PUBLISHED` and submit the full offering.
+Publishing fixes the venue, seat layout and prices. Waitlists are disabled for
+seated events.
+
+#### Hold one assigned seat
+
+Use a scheduled slot from a published seated event. For example, to reserve
+the accessible floor seat in the example above, send this body to
+`POST /public/{tenantSlug}/holds` with a fresh `Idempotency-Key` header,
+substituting the actual slot UUID.
+
+```json
+{"slotId":"00000000-0000-0000-0000-000000000001","seatIds":["F-A1"]}
+```
+
+Supply exactly one seat ID and omit `quantity`. A successful response includes
+the selected ID in `seatIds`, a quantity of one and the hold expiry. Checkout
+accepts only that seat's price zone. Retrying the same request with the same
+key returns the original hold. A competing claim or changing the seat on a
+retry returns `409`. Unknown seats return `404`. If Redis is unavailable, new
+seat claims return `503`.
+
+Redis uses an expiring key per tenant, slot and seat. PostgreSQL keeps one
+active or converted hold per seat even if Redis loses the key. Confirmation
+checks the hold version and expiry before moving capacity from held to sold.
+Release, expiry processing and sale cancellation free the seat for reuse.
 
 #### Read public availability
 

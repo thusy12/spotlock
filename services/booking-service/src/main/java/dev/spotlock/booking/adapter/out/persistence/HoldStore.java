@@ -1,5 +1,6 @@
 package dev.spotlock.booking.adapter.out.persistence;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -19,7 +20,10 @@ public class HoldStore {
     private final PublicTenantScope tenantScope;
     private final OutboxWriter outbox;
 
-    HoldStore(JdbcTemplate jdbc, PublicTenantScope tenantScope, OutboxWriter outbox) {
+    private final SeatClaims claims;
+
+    HoldStore(JdbcTemplate jdbc, PublicTenantScope tenantScope, OutboxWriter outbox, SeatClaims claims) {
+        this.claims = claims;
         this.jdbc = jdbc;
         this.tenantScope = tenantScope;
         this.outbox = outbox;
@@ -27,37 +31,50 @@ public class HoldStore {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Hold reserve(String slug, UUID slotId, int quantity, String idempotencyKey) {
+        return reserve(slug, slotId, quantity, idempotencyKey, null);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Hold reserveSeat(String slug, UUID slotId, String seatId, String idempotencyKey) {
+        return reserve(slug, slotId, 1, idempotencyKey, seatId);
+    }
+
+    private Hold reserve(String slug, UUID slotId, int quantity, String idempotencyKey, String seatId) {
         UUID tenantId = tenantScope.resolveWithinTransaction(slug)
                 .orElseThrow(() -> new Rejected(Reason.SLOT_NOT_FOUND));
 
         // The transaction lock serializes retries for a given business and key.
         jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", tenantId + ":" + idempotencyKey);
         var existing = jdbc.query("""
-                SELECT id, slot_id, quantity, expires_at FROM booking_hold
+                SELECT id, slot_id, quantity, expires_at, seat_id FROM booking_hold
                 WHERE tenant_id = ? AND idempotency_key = ?
                 """, (row, index) -> new Hold(row.getObject("id", UUID.class), row.getObject("slot_id", UUID.class),
-                row.getInt("quantity"), row.getObject("expires_at", OffsetDateTime.class).toInstant()),
+                row.getInt("quantity"), row.getObject("expires_at", OffsetDateTime.class).toInstant(),
+                seats(row.getString("seat_id"))),
                 tenantId, idempotencyKey);
         if (!existing.isEmpty()) {
             Hold hold = existing.getFirst();
-            if (!hold.slotId().equals(slotId) || hold.quantity() != quantity) {
+            if (!hold.slotId().equals(slotId) || hold.quantity() != quantity || !hold.seatIds().equals(seats(seatId))) {
                 throw new Rejected(Reason.KEY_REUSED);
             }
             return hold;
         }
 
+        UUID holdId = UUID.randomUUID();
+        String zone = seatId == null ? null : claimSeat(tenantId, slotId, seatId, holdId);
         var expiry = jdbc.query("""
                 UPDATE slot s SET held = s.held + ?, version = s.version + 1
                 FROM offering o
                 WHERE s.tenant_id = ? AND s.id = ?
                     AND o.tenant_id = s.tenant_id AND o.id = s.offering_id AND o.status = 'PUBLISHED'
+                    AND (o.type = 'SEATED_EVENT') = ?
                     AND s.status = 'OPEN' AND s.starts_at > clock_timestamp()
                     AND (o.booking_opens_at IS NULL OR o.booking_opens_at <= clock_timestamp())
                     AND (o.booking_closes_at IS NULL OR o.booking_closes_at > clock_timestamp())
                     AND ? <= o.max_per_order AND ? <= s.capacity - s.sold - s.held
                 RETURNING LEAST(clock_timestamp() + interval '8 minutes', s.starts_at) AS expires_at
                 """, (row, index) -> row.getObject("expires_at", OffsetDateTime.class),
-                quantity, tenantId, slotId, quantity, quantity);
+                quantity, tenantId, slotId, seatId != null, quantity, quantity);
         if (expiry.isEmpty()) {
             boolean visible = Boolean.TRUE.equals(jdbc.queryForObject("""
                     SELECT EXISTS (
@@ -68,24 +85,54 @@ public class HoldStore {
             throw new Rejected(visible ? Reason.SLOT_UNAVAILABLE : Reason.SLOT_NOT_FOUND);
         }
 
-        return recordHold(tenantId, slotId, quantity, idempotencyKey, expiry.getFirst());
+        return insert(tenantId, new Hold(holdId, slotId, quantity, expiry.getFirst().toInstant(), seats(seatId)),
+                idempotencyKey, zone);
+    }
+
+    private String claimSeat(UUID tenant, UUID slot, String seat, UUID hold) {
+        var match = jdbc.query("""
+                SELECT item->>'zone', LEAST(s.starts_at, clock_timestamp() + interval '8 minutes')
+                FROM slot s JOIN offering o ON o.tenant_id = s.tenant_id AND o.id = s.offering_id
+                CROSS JOIN LATERAL jsonb_array_elements(o.seat_map) item
+                WHERE s.tenant_id = ? AND s.id = ? AND o.status = 'PUBLISHED'
+                  AND o.type = 'SEATED_EVENT' AND item->>'id' = ?
+                """, (rs, i) -> new SeatMatch(rs.getString(1), rs.getObject(2, OffsetDateTime.class).toInstant()),
+                tenant, slot, seat).stream().findFirst().orElseThrow(() -> new Rejected(Reason.SLOT_NOT_FOUND));
+        claims.acquire(tenant, slot, seat, hold, Duration.between(Instant.now(), match.deadline()));
+        return match.zone();
+    }
+
+    private record SeatMatch(String zone, Instant deadline) {}
+
+    private static List<String> seats(String seat) {
+        return seat == null ? List.of() : List.of(seat);
     }
 
     // Caller has already reserved this quantity in slot.held in the same transaction.
     Hold recordHold(UUID tenantId, UUID slotId, int quantity, String idempotencyKey, OffsetDateTime expiresAt) {
-        UUID holdId = UUID.randomUUID();
-        jdbc.update("""
-                INSERT INTO booking_hold (tenant_id, id, slot_id, quantity, idempotency_key, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, tenantId, holdId, slotId, quantity, idempotencyKey, expiresAt);
-        var payload = new HoldCreated(holdId, slotId, quantity, List.of(), expiresAt.toInstant());
-        outbox.append(HoldCreated.TOPIC, slotId.toString(), new EventEnvelope<>(
-                UUID.randomUUID(), HoldCreated.TYPE, HoldCreated.VERSION, Instant.now(),
-                tenantId, holdId.toString(), payload));
-        return new Hold(holdId, slotId, quantity, expiresAt.toInstant());
+        return insert(tenantId, new Hold(UUID.randomUUID(), slotId, quantity, expiresAt.toInstant()), idempotencyKey, null);
     }
 
-    public enum Reason { SLOT_NOT_FOUND, SLOT_UNAVAILABLE, KEY_REUSED }
+    private Hold insert(UUID tenantId, Hold hold, String key, String zone) {
+        int inserted = jdbc.update("""
+                INSERT INTO booking_hold (tenant_id, id, slot_id, quantity, idempotency_key, expires_at, seat_id, seat_zone)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (tenant_id, slot_id, seat_id)
+                    WHERE seat_id IS NOT NULL AND status IN ('ACTIVE', 'CONVERTED') DO NOTHING
+                """, tenantId, hold.holdId(), hold.slotId(), hold.quantity(), key,
+                hold.expiresAt().atOffset(java.time.ZoneOffset.UTC),
+                hold.seatIds().isEmpty() ? null : hold.seatIds().getFirst(), zone);
+        if (inserted == 0) {
+            throw new Rejected(Reason.SLOT_UNAVAILABLE);
+        }
+        var payload = new HoldCreated(hold.holdId(), hold.slotId(), hold.quantity(), hold.seatIds(), hold.expiresAt());
+        outbox.append(HoldCreated.TOPIC, hold.slotId().toString(), new EventEnvelope<>(
+                UUID.randomUUID(), HoldCreated.TYPE, HoldCreated.VERSION, Instant.now(),
+                tenantId, hold.holdId().toString(), payload));
+        return hold;
+    }
+
+    public enum Reason { REDIS_UNAVAILABLE, SLOT_NOT_FOUND, SLOT_UNAVAILABLE, KEY_REUSED }
 
     public static final class Rejected extends RuntimeException {
         private final Reason reason;
@@ -99,5 +146,9 @@ public class HoldStore {
         }
     }
 
-    public record Hold(UUID holdId, UUID slotId, int quantity, Instant expiresAt) {}
+    public record Hold(UUID holdId, UUID slotId, int quantity, Instant expiresAt, List<String> seatIds) {
+        Hold(UUID holdId, UUID slotId, int quantity, Instant expiresAt) {
+            this(holdId, slotId, quantity, expiresAt, List.of());
+        }
+    }
 }
