@@ -31,7 +31,7 @@ export function forgetHold(base: string, slug: string, offering: string, holdId:
   if (restore(key)?.hold.holdId === holdId) save(key, null)
 }
 
-export function useReservation(base: string, slug: string, offering: string) {
+export function useReservation(base: string, slug: string, offering: string, admission?: import('./WaitingRoom').Admission) {
   const client = useQueryClient()
   const storageKey = ['spotlock.hold', base, slug, offering].join(':')
   const [reservation, setReservation] = useState(() => restore(storageKey))
@@ -51,7 +51,7 @@ export function useReservation(base: string, slug: string, offering: string) {
   }
 
   const mutation = useMutation({
-    mutationFn: ({ attempt }: { attempt: Attempt; choice: Selection }) => createHold(base, slug, attempt),
+    mutationFn: ({ attempt }: { attempt: Attempt; choice: Selection }) => createHold(base, slug, attempt, admission),
     retry: false,
     onSuccess(hold, { choice }) {
       startHold(hold, choice)

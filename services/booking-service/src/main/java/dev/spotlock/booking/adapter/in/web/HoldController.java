@@ -29,8 +29,10 @@ public class HoldController {
         this.holds = holds;
     }
 
-    @PostMapping("/public/{tenantSlug}/holds")
+    @PostMapping({"/public/{tenantSlug}/holds", "/public/{tenantSlug}/sales/{sale}/holds"})
     ResponseEntity<Hold> reserve(@PathVariable String tenantSlug,
+                                 @PathVariable(required = false) UUID sale,
+                                 @RequestHeader(value = "X-Admission-Token", required = false) String pass,
                                  @RequestHeader("Idempotency-Key") String key,
                                  @Valid @RequestBody HoldInput input) {
         if (key.isBlank() || key.length() > 128) {
@@ -40,9 +42,8 @@ public class HoldController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide a quantity or exactly one seat ID.");
         }
         try {
-            Hold hold = input.seatIds() == null
-                    ? holds.reserve(tenantSlug, input.slotId(), input.quantity(), key)
-                    : holds.reserveSeat(tenantSlug, input.slotId(), input.seatIds().getFirst(), key);
+            Hold hold = holds.reserve(tenantSlug, input.slotId(), input.quantity() == null ? 1 : input.quantity(),
+                    key, input.seatIds() == null ? null : input.seatIds().getFirst(), sale, pass);
             return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
                     .body(hold);
         } catch (HoldStore.Rejected rejected) {

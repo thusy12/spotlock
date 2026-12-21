@@ -36,12 +36,14 @@ import static org.mockito.Mockito.when;
 })
 @Testcontainers
 class GatewayRoutingIT {
+    private static final String SECRET = java.util.UUID.randomUUID().toString();
     @Container
     static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7.4-alpine").withExposedPorts(6379);
     private static final HttpServer BOOKING = booking();
 
     @DynamicPropertySource
     static void services(DynamicPropertyRegistry properties) {
+        properties.add("SPOTLOCK_ADMISSION_SECRET", () -> SECRET);
         properties.add("spring.data.redis.host", REDIS::getHost);
         properties.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
         properties.add("SPOTLOCK_BOOKING_URL", () -> "http://127.0.0.1:" + BOOKING.getAddress().getPort());
@@ -87,6 +89,31 @@ class GatewayRoutingIT {
         assertThat(send(request("/public/orders/example").header("X-Order-Token", "guest")).body())
                 .startsWith("/public/orders/example|");
         assertThat(send(request("/internal/holds/" + java.util.UUID.randomUUID())).statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void checksSalePassesBeforeForwarding() throws Exception {
+        var sale = java.util.UUID.randomUUID();
+        String path = "/public/demo/sales/" + sale + "/holds";
+        String header = "X-Admission-Token";
+        var body = HttpRequest.BodyPublishers.ofString("{}");
+        assertThat(send(request(path).POST(body)).statusCode()).isEqualTo(403);
+        assertThat(send(request(path).header(header, "invalid").POST(body)).statusCode()).isEqualTo(403);
+        assertThat(send(request(path).header(header, token(sale, -1)).POST(body)).statusCode()).isEqualTo(403);
+        assertThat(send(request(path).header(header, token(java.util.UUID.randomUUID(), 60)).POST(body)).statusCode())
+                .isEqualTo(403);
+        when(decoder.decode("admitted")).thenReturn(Mono.just(Jwt.withTokenValue("admitted")
+                .header("alg", "RS256").subject("admitted").build()));
+        assertThat(send(request(path).header("Authorization", "Bearer admitted").header(header, token(sale, 60)).POST(body)).body()).startsWith(path + "|");
+    }
+
+    private String token(java.util.UUID sale, int seconds) throws Exception {
+        var claims = new com.nimbusds.jwt.JWTClaimsSet.Builder().issuer("https://waiting-room.spotlock.invalid")
+                .subject(java.util.UUID.randomUUID().toString()).audience("spotlock-holds").claim("sale", sale.toString())
+                .expirationTime(java.util.Date.from(java.time.Instant.now().plusSeconds(seconds))).build();
+        var jwt = new com.nimbusds.jwt.SignedJWT(new com.nimbusds.jose.JWSHeader(com.nimbusds.jose.JWSAlgorithm.HS256), claims);
+        jwt.sign(new com.nimbusds.jose.crypto.MACSigner(SECRET));
+        return jwt.serialize();
     }
 
     private HttpRequest.Builder request(String path) {

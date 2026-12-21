@@ -2,6 +2,7 @@ package dev.spotlock.waitingroom;
 
 import java.security.SecureRandom;
 import java.util.UUID;
+import java.time.Instant;
 
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -31,15 +32,32 @@ class SaleQueue {
                     redis.call('PEXPIREAT', KEYS[3], expiry)
                 end
             end
+            local nowMs = now[1] * 1000 + math.floor(now[2] / 1000)
+            local admitted = redis.call('HGET', KEYS[4], visitor)
+            if admitted then
+                return table.concat({visitor, '0', 'false', '0', admitted, redis.call('HGET', KEYS[1], 'tenant'),
+                    redis.call('HGET', KEYS[1], 'offering'), redis.call('HGET', KEYS[1], 'limit')}, ':')
+            end
             local rank = redis.call('ZRANK', KEYS[2], visitor)
             if not rank then return nil end
-            return visitor .. ':' .. (rank + 1) .. ':' .. tostring(early)
+            local rate = tonumber(redis.call('HGET', KEYS[1], 'rate'))
+            local wait = math.max(0, tonumber(opens) - nowMs)
+            local window = redis.call('ZRANGEBYSCORE', KEYS[5], '(' .. (nowMs - 60000), '+inf', 'WITHSCORES', 'LIMIT', 0, 1)
+            local index = rank + redis.call('ZCOUNT', KEYS[5], '(' .. (nowMs - 60000), '+inf')
+            if index >= rate then
+                local first = tonumber(window[2]) or (nowMs + wait)
+                wait = first + math.floor(index / rate) * 60000 - nowMs
+            end
+            return table.concat({visitor, rank + 1, tostring(early), math.ceil(wait / 1000)}, ':')
             """, String.class);
 
     private final StringRedisTemplate redis;
     private final SecureRandom random = new SecureRandom();
 
-    SaleQueue(StringRedisTemplate redis) {
+    private final AdmissionPass passes;
+
+    SaleQueue(StringRedisTemplate redis, AdmissionPass passes) {
+        this.passes = passes;
         this.redis = redis;
     }
 
@@ -57,8 +75,18 @@ class SaleQueue {
             throw SaleStore.missing();
         }
         String[] fields = result.split(":");
-        return new Position(UUID.fromString(fields[0]), Long.parseLong(fields[1]), Boolean.parseBoolean(fields[2]));
+        UUID id = UUID.fromString(fields[0]);
+        if (fields.length == 4) {
+            return new Position(id, Long.parseLong(fields[1]), Boolean.parseBoolean(fields[2]),
+                    Long.parseLong(fields[3]), null, null);
+        }
+        Instant issued = Instant.ofEpochMilli(Long.parseLong(fields[4]));
+        Instant expiry = issued.plusSeconds(300).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        String token = expiry.isAfter(Instant.now())
+                ? passes.issue(sale, id, fields[5], fields[6], Integer.parseInt(fields[7]), issued, expiry) : null;
+        return new Position(id, 0, false, 0, token, expiry);
     }
 
-    record Position(UUID visitorId, long position, boolean provisional) {}
+    record Position(UUID visitorId, long position, boolean provisional, long estimatedWaitSeconds,
+                    String admissionToken, Instant expiresAt) {}
 }

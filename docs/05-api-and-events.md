@@ -542,8 +542,23 @@ rank. From opening onward new visitors follow the entire draw in arrival order.
 
 Sale creation accepts `offeringId`, UTC `opensAt`, `admissionRatePerMinute`
 and `maxPerPerson`. PUT takes just the two positive limits. Redis retains the
-sale and queue until 24 hours after opening. The queue assigns positions only.
-Admission, wait estimates and staff statistics are planned separately.
+sale and queue until 24 hours after opening. The booking service binds the sale
+to the offering for that period. Only one sale can be active per offering.
+
+The scheduler admits the next visitors in rank order up to the configured
+rate in a rolling 60-second window across replicas. Queue responses include
+`estimatedWaitSeconds`. An admitted visitor has position zero and receives
+`admissionToken` and `expiresAt`. Polling again does not extend the five-minute
+deadline. After expiry, join again with a new key. Keep the pass out of URLs
+and logs.
+
+When availability includes a non-null `saleId`, send the usual hold body to
+`POST /public/{tenantSlug}/sales/{saleId}/holds` with `X-Admission-Token` and
+`Idempotency-Key`. The gateway verifies the signed pass locally. Booking also
+checks the slot's business, offering, active sale and quantity limit, including
+requests on the original hold URL. A missing or invalid pass returns `403`.
+One pass can create one hold. Retrying the same request with its original key
+returns that hold. The limit applies per queue visitor, not across devices.
 
 ## Kafka topics and events
 

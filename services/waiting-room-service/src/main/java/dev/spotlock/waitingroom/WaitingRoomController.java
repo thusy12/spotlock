@@ -32,7 +32,10 @@ class WaitingRoomController {
     private final SaleQueue queue;
     private final OfferingLookup offerings;
 
-    WaitingRoomController(SaleStore sales, SaleQueue queue, OfferingLookup offerings) {
+    private final AdmissionPass passes;
+
+    WaitingRoomController(SaleStore sales, SaleQueue queue, OfferingLookup offerings, AdmissionPass passes) {
+        this.passes = passes;
         this.sales = sales;
         this.queue = queue;
         this.offerings = offerings;
@@ -42,8 +45,10 @@ class WaitingRoomController {
     ResponseEntity<Sale> create(@AuthenticationPrincipal Jwt jwt, @RequestHeader(KEY) String key,
                                 @Valid @RequestBody Sale.Settings settings) {
         validateKey(key);
+        passes.requireConfigured();
         offerings.requireOwned(settings.offeringId(), jwt.getTokenValue());
         Sale sale = sales.create(tenant(jwt), settings, key);
+        offerings.bind(sale, jwt.getTokenValue(), false);
         return ResponseEntity.created(URI.create("/sales/" + sale.id())).body(sale);
     }
 
@@ -61,6 +66,7 @@ class WaitingRoomController {
 
     @DeleteMapping(SALE)
     ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID saleId) {
+        offerings.bind(sales.find(tenant(jwt), saleId), jwt.getTokenValue(), true);
         sales.delete(tenant(jwt), saleId);
         return ResponseEntity.noContent().build();
     }

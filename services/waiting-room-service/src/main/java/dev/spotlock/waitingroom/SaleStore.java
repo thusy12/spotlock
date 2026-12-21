@@ -13,6 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Repository
 class SaleStore {
     // Keep the retry record and sale together until one day after opening.
+    static final String SCHEDULE = "spotlock:sales:scheduled";
     private static final DefaultRedisScript<String> CREATE = new DefaultRedisScript<>("""
             local existing = redis.call('HGET', KEYS[2], 'id')
             if existing then
@@ -26,13 +27,15 @@ class SaleStore {
             redis.call('PEXPIREAT', KEYS[1], expiry)
             redis.call('HSET', KEYS[2], 'id', ARGV[1], 'request', ARGV[7])
             redis.call('PEXPIREAT', KEYS[2], expiry)
+            redis.call('ZADD', KEYS[3], ARGV[4], ARGV[1])
             return ARGV[1]
             """, String.class);
 
     private static final DefaultRedisScript<Long> EDIT = new DefaultRedisScript<>("""
             if redis.call('HGET', KEYS[1], 'tenant') ~= ARGV[1] then return 0 end
             if ARGV[2] == 'delete' then
-                redis.call('UNLINK', KEYS[1], KEYS[2], KEYS[3])
+                redis.call('UNLINK', KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5])
+                redis.call('ZREM', KEYS[6], ARGV[4])
                 return 1
             end
             if redis.call('HLEN', KEYS[3]) > 0 then return -1 end
@@ -48,7 +51,7 @@ class SaleStore {
 
     static List<String> keys(UUID sale) {
         String prefix = "spotlock:sale:{" + sale + "}";
-        return List.of(prefix, prefix + ":queue", prefix + ":joins");
+        return List.of(prefix, prefix + ":queue", prefix + ":joins", prefix + ":admitted", prefix + ":window", SCHEDULE);
     }
 
     Sale create(UUID tenant, Sale.Settings settings, String key) {
@@ -56,7 +59,7 @@ class SaleStore {
         long opens = settings.opensAt().toEpochMilli();
         String signature = settings.offeringId() + ":" + opens + ":" + settings.admissionRatePerMinute()
                 + ":" + settings.maxPerPerson();
-        String result = redis.execute(CREATE, List.of(keys(id).getFirst(), "spotlock:create-sale:" + tenant + ":" + key),
+        String result = redis.execute(CREATE, List.of(keys(id).getFirst(), "spotlock:create-sale:" + tenant + ":" + key, SCHEDULE),
                 id.toString(), tenant.toString(), settings.offeringId().toString(), Long.toString(opens),
                 Integer.toString(settings.admissionRatePerMinute()), Integer.toString(settings.maxPerPerson()), signature);
         if ("conflict".equals(result)) {
@@ -86,7 +89,7 @@ class SaleStore {
     }
 
     private void edit(UUID tenant, UUID id, String rate, String limit) {
-        long result = redis.execute(EDIT, keys(id), tenant.toString(), rate, limit);
+        long result = redis.execute(EDIT, keys(id), tenant.toString(), rate, limit, id.toString());
         if (result == 0) {
             throw missing();
         }

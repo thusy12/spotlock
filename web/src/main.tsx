@@ -6,6 +6,7 @@ import { Card, CardContent } from './components/ui/card'
 import { availabilityUrl, capacityLabel, freeOfferings, getJson, groupDays, offeringsUrl, validSlug } from './availability'
 import type { Availability, Offering } from './availability'
 import { HoldSummary, ReserveControls, useReservation, type Picker } from './reservation'
+import { useAdmission, WaitingRoom } from './WaitingRoom'
 import { SeatPicker } from './SeatPicker'
 import { Checkout, TicketPage } from './checkout'
 import { emailTicket } from './orders'
@@ -81,13 +82,16 @@ function Agenda({ data, picker, seated }: Readonly<{ data: Availability; picker:
 
 function Schedule({ slug, activity }: { slug: string; activity: Offering }) {
   const seated = activity.type === 'SEATED_EVENT'
-  const picker = useReservation(base, slug, activity.id)
   const [offer, setOffer] = useState(invitation?.path === '/' + slug + '/' + activity.id ? invitation : null)
   const query = useQuery({
     queryKey: ['availability', slug, activity.id],
     queryFn: ({ signal }) => getJson<Availability>(availabilityUrl(base, slug, activity.id, new Date()), signal),
     refetchInterval: 30000,
   })
+  const sale = query.data?.saleId ?? null
+  const room = useAdmission(base, sale, !!sale)
+  const picker = useReservation(base, slug, activity.id, room.admission)
+  const waiting = sale && !room.admission && !picker.reservation
   return <Card><CardContent>
     <div className="flex items-center justify-between gap-3">
       <h2>{activity.name}</h2>
@@ -96,13 +100,15 @@ function Schedule({ slug, activity }: { slug: string; activity: Offering }) {
       </button>
     </div>
     <p className="subtitle">{activity.description}</p>
-    {offer && <OfferPanel base={base} slug={slug} picker={picker} link={offer} dismiss={() => setOffer(null)} />}
-    {!offer && (picker.reservation
+    {waiting && <WaitingRoom room={room} />}
+    {!waiting && offer && <OfferPanel base={base} slug={slug} picker={picker} link={offer} dismiss={() => setOffer(null)} />}
+    {!waiting && !offer && (picker.reservation
       ? <>
         <HoldSummary reservation={picker.reservation} expire={picker.expire} />
         <Checkout base={base} slug={slug} activity={activity} reservation={picker.reservation} />
       </>
       : <>
+        {room.admission && <p role="status" className="feedback">You're in. Reserve before {new Date(room.entry.data!.expiresAt!).toLocaleTimeString()}.</p>}
         {query.isPending && <p role="status">Loading times…</p>}
         {query.isError && <Problem error={query.error} retry={query.refetch} />}
         {query.data && <Agenda data={query.data} picker={picker} seated={seated} />}
