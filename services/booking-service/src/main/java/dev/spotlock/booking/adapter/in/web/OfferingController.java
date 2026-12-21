@@ -3,7 +3,9 @@ package dev.spotlock.booking.adapter.in.web;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.time.OffsetDateTime;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import jakarta.validation.Valid;
@@ -28,6 +30,7 @@ import org.springframework.web.server.ResponseStatusException;
 import dev.spotlock.booking.adapter.out.persistence.OfferingStore;
 import dev.spotlock.booking.adapter.out.persistence.OfferingStore.Offering;
 import dev.spotlock.booking.adapter.out.persistence.OfferingStore.PriceTier;
+import dev.spotlock.booking.adapter.out.persistence.OfferingStore.Seat;
 import dev.spotlock.booking.adapter.out.persistence.OfferingStore.Status;
 import dev.spotlock.booking.adapter.out.persistence.OfferingStore.Type;
 import dev.spotlock.booking.config.TenantContext;
@@ -96,7 +99,45 @@ public class OfferingController {
                 input.description() == null ? "" : input.description(), input.durationMinutes(),
                 input.capacity(), input.maxPerOrder(), input.status() == null ? Status.DRAFT : input.status(),
                 tiers, input.cancellationPolicy(), input.bookingOpensAt(), input.bookingClosesAt(),
-                Boolean.TRUE.equals(input.waitlistEnabled()));
+                Boolean.TRUE.equals(input.waitlistEnabled()), importSeats(input, tiers));
+    }
+
+    private static List<Seat> importSeats(OfferingInput input, List<PriceTier> tiers) {
+        if (input.type() != Type.SEATED_EVENT) {
+            if (input.seatMap() != null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only seated events accept a seat map.");
+            }
+            return null;
+        }
+        if (input.status() != null && input.status() != Status.DRAFT) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Seated events must remain drafts.");
+        }
+        if (input.seatMap() == null || input.seatMap().size() != input.capacity()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide one seat per place in capacity.");
+        }
+        var zones = new HashSet<String>();
+        for (PriceTier tier : tiers) {
+            if (!zones.add(tier.name())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Price zone names must be unique.");
+            }
+        }
+        List<Seat> seats = input.seatMap().stream().map(SeatInput::toSeat).toList();
+        validateSeats(seats, zones);
+        return seats;
+    }
+
+    private static void validateSeats(List<Seat> seats, Set<String> zones) {
+        record Position(String section, String row, int number) {}
+        var ids = new HashSet<String>();
+        var positions = new HashSet<Position>();
+        for (Seat seat : seats) {
+            if (!ids.add(seat.id()) || !positions.add(new Position(seat.section(), seat.row(), seat.number()))) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Duplicate seat ID or position.");
+            }
+            if (!zones.contains(seat.zone())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Each zone must match a price tier.");
+            }
+        }
     }
 
     private static UUID tenantId(Jwt jwt) {
@@ -111,7 +152,14 @@ public class OfferingController {
                          String description, @Positive int durationMinutes, @Positive int capacity,
                          @Positive int maxPerOrder, Status status, @NotEmpty List<@NotNull @Valid TierInput> priceTiers,
                          String cancellationPolicy, OffsetDateTime bookingOpensAt, OffsetDateTime bookingClosesAt,
-                         Boolean waitlistEnabled) {}
+                         Boolean waitlistEnabled, List<@NotNull @Valid SeatInput> seatMap) {}
+
+    record SeatInput(@NotBlank String id, @NotBlank String section, @NotBlank String row,
+                     @Positive int number, @NotBlank String zone, Boolean accessible) {
+        Seat toSeat() {
+            return new Seat(id.strip(), section.strip(), row.strip(), number, zone.strip(), Boolean.TRUE.equals(accessible));
+        }
+    }
 
     record TierInput(@NotBlank String name, @NotNull BigDecimal amount, @NotBlank String currency) {}
 }
