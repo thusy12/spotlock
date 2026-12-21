@@ -30,6 +30,21 @@ Set VITE_GATEWAY_URL and VITE_TENANT_SLUG in web/.env to change the defaults
 Use localhost for the browser origin to match the gateway CORS configuration.
 Generate the checked-in public models again after changes to the booking OpenAPI document.
 
+## Try live seating
+
+Start Kafka and Redis alongside PostgreSQL, booking and the gateway. With the
+booking migrations applied, run this once from the repository root.
+
+```powershell
+Get-Content -Raw infra/demo-seats.sql | docker compose --env-file .env -f infra/docker-compose.yml --profile infra exec -T postgres psql -v ON_ERROR_STOP=1 -U spotlock -d spotlock_booking
+```
+
+Open http://localhost:5173/demo-hall in two separate browser profiles. Choose
+the same show in both, switch the second to List, and reserve a seat in the
+first. The second profile should announce the change and disable that seat
+in both views. The demo adds a single show two days from setup. Running the
+script again leaves an existing demo-hall untouched.
+
 ## Guest checkout
 
 Start the order service alongside booking and the gateway using the root README.

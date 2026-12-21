@@ -24,7 +24,8 @@ class GatewaySecurity {
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .cors(spec -> spec.configurationSource(cors))
                 .authorizeExchange(routes -> routes
-                        .pathMatchers(HttpMethod.GET, "/public/waitlist-offers/*", "/public/orders/*", "/public/orders/*/cancel", "/public/*/offerings", "/public/*/offerings/*/availability",
+                        .pathMatchers(HttpMethod.GET, "/public/waitlist-offers/*", "/public/orders/*", "/public/orders/*/cancel", "/public/*/slots/*/seats", "/public/*/slots/*/seat-events",
+                                "/public/*/offerings", "/public/*/offerings/*/availability",
                                 "/booking/v3/api-docs", "/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml",
                                 "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
                         .pathMatchers(HttpMethod.POST, "/public/*/waitlist", "/public/waitlist-offers/*/accept",

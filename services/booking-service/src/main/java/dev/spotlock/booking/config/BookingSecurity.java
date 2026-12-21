@@ -35,7 +35,7 @@ public class BookingSecurity {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(routes -> routes
                         .requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs.yaml").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/public/{tenantSlug}/offerings",
+                        .requestMatchers(HttpMethod.GET, "/public/{tenantSlug}/slots/{slot}/seats", "/public/{tenantSlug}/offerings",
                                 "/public/{tenantSlug}/offerings/{id}/availability").permitAll()
                         .requestMatchers(HttpMethod.POST, "/public/{tenantSlug}/holds", "/public/{tenantSlug}/waitlist",
                                 "/public/waitlist-offers/{id}/accept").permitAll()

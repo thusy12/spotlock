@@ -65,6 +65,7 @@ public class HoldLifecycle {
                 """, order.quantity(), tenant, order.slotId(), order.quantity()) != 1) {
             throw new IllegalStateException("Slot capacity disagrees with the converted hold");
         }
+        outbox.seatChanged(tenant, order.slotId(), order.holdId());
         waitlist.offerAvailable(tenant, order.slotId());
         return true;
     }
@@ -98,6 +99,9 @@ public class HoldLifecycle {
             claims.releaseOnCommit(tenant, order.slotId(), revision.seat(), order.holdId());
         }
         moveCapacity(tenant, order.slotId(), order.quantity(), sale ? order.quantity() : 0);
+        if (revision.seat() != null) {
+            outbox.seatChanged(tenant, order.slotId(), order.holdId());
+        }
         outbox.append(HoldCreated.TOPIC, order.slotId().toString(), new EventEnvelope<>(UUID.randomUUID(),
                 sale ? "hold.converted" : "hold.released", 1, Instant.now(), tenant, order.orderId().toString(), order));
         return true;
@@ -130,6 +134,7 @@ public class HoldLifecycle {
         }
         var hold = expired.getFirst();
         moveCapacity(key.tenantId(), hold.slotId(), hold.quantity(), 0);
+        outbox.seatChanged(key.tenantId(), hold.slotId(), key.holdId());
         outbox.append(HoldCreated.TOPIC, hold.slotId().toString(), new EventEnvelope<>(
                 UUID.randomUUID(), HoldExpired.TYPE, HoldExpired.VERSION, Instant.now(),
                 key.tenantId(), key.holdId().toString(), hold));

@@ -39,3 +39,34 @@ test('widget opens a class booking and the guest receives a persistent QR ticket
     await guest.close()
   }
 })
+
+test('a hold reaches a second guest in both seat views without reloading', async ({ page, browser }) => {
+  test.setTimeout(90000)
+  const other = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const observer = await other.newPage()
+  try {
+    for (const guest of [page, observer]) {
+      await guest.goto('http://localhost:5173/demo-hall')
+      await guest.locator('.slot-choice').first().click()
+      await expect(guest.getByText(/Live ·/)).toBeVisible({ timeout: 12000 })
+    }
+    const seat = page.getByRole('button', { name: /Floor, row A, seat 1, accessible.*available/ })
+    await seat.click()
+    await observer.getByRole('button', { name: 'List', exact: true }).click()
+    const watched = observer.getByRole('button', { name: /Floor, row A, seat 1, accessible/ })
+    await expect(watched).toBeEnabled()
+    await page.getByRole('button', { name: 'Reserve seat' }).click()
+    await expect(page.getByRole('heading', { name: 'Guest checkout' })).toBeVisible()
+    await expect(page.getByRole('combobox')).toHaveValue('0')
+    await expect(page.getByRole('option')).toHaveCount(1)
+    await expect(page.getByRole('option')).toHaveText(/Floor/)
+    await expect(watched).toHaveAccessibleName(/held/, { timeout: 8000 })
+    await expect(watched).toBeDisabled()
+    await expect(observer.getByText(/Seat A1 is now held/)).toBeVisible()
+    await observer.getByRole('button', { name: 'Map', exact: true }).click()
+    await expect(watched).toBeDisabled()
+    await expect(observer.getByRole('button', { name: /Floor, row A, seat 2/ })).toBeEnabled()
+  } finally {
+    await other.close()
+  }
+})

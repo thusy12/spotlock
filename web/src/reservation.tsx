@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import type { AvailableSlot, Hold } from './booking'
+import type { AvailableSlot, Hold, SeatStatus } from './booking'
 import { attemptFor, countdown, createHold, HoldConflict, secondsLeft } from './holds'
 import type { Attempt } from './holds'
 
-type Selection = { slot: AvailableSlot; date: string; time: string; timeZone: string }
+type Selection = { slot: AvailableSlot; date: string; time: string; timeZone: string; seat?: SeatStatus }
 export type Reservation = { hold: Hold; selection: Selection }
 
 function restore(key: string): Reservation | null {
@@ -58,8 +58,8 @@ export function useReservation(base: string, slug: string, offering: string) {
     },
     onError(error) {
       if (error instanceof HoldConflict) {
+        if (!previous.current?.seatIds) setSelection(null)
         previous.current = undefined
-        setSelection(null)
         void refresh()
       }
     },
@@ -73,11 +73,12 @@ export function useReservation(base: string, slug: string, offering: string) {
     mutation.reset()
   }
 
-  function reserve() {
+  function reserve(seat?: SeatStatus) {
     if (!selection || mutation.isPending || reservation) return
-    const attempt = attemptFor({ slotId: selection.slot.slotId, quantity }, previous.current)
+    const slotId = selection.slot.slotId
+    const attempt = attemptFor(seat ? { slotId, seatIds: [seat.id] } : { slotId, quantity }, previous.current)
     previous.current = attempt
-    mutation.mutate({ attempt, choice: selection })
+    mutation.mutate({ attempt, choice: { ...selection, seat } })
   }
 
   function expire() {
@@ -112,6 +113,7 @@ export function HoldSummary({ reservation, expire }: Readonly<{ reservation: Res
   return <section className="hold-summary" aria-label="Temporary reservation">
     <div>
       <p className="hold-title" role="status">{hold.quantity} {hold.quantity === 1 ? 'spot' : 'spots'} held</p>
+      {selection.seat && <strong>{selection.seat.section} · Row {selection.seat.row} · Seat {selection.seat.number}</strong>}
       <p>{selection.date} · {selection.time}</p>
       <small>{selection.timeZone.replaceAll('_', ' ')}</small>
     </div>
@@ -142,7 +144,7 @@ export function ReserveControls({ picker, capacity }: Readonly<{ picker: Picker;
             onClick={() => setQuantity(quantity + 1)}>+</button>
         </div>
         <button type="button" className="action" disabled={pending || (!error && quantity > capacity)}
-          onClick={picker.reserve}>
+          onClick={() => picker.reserve()}>
           {pending ? 'Reserving…' : label}
         </button>
       </div>

@@ -53,7 +53,7 @@ type Props = { base: string; slug: string; activity: Offering; reservation: Rese
 
 export function Checkout({ base, slug, activity, reservation }: Readonly<Props>) {
   const { hold, selection } = reservation
-  const tiers = activity.priceTiers
+  const tiers = selection.seat ? activity.priceTiers.filter(tier => tier.name === selection.seat?.zone) : activity.priceTiers
   const [choices, setChoices] = useState<number[]>(() => Array(hold.quantity).fill(0))
   const [stripe] = useState(() => configured ? loadStripe(key) : null)
   const navigate = useNavigate()

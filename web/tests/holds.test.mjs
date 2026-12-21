@@ -43,3 +43,15 @@ test('capacity conflict requires reselection and malformed confirmations are nev
   await assert.rejects(createHold(base, 'demo-studio', attemptFor(input)), HoldConflict)
   await assert.rejects(createHold(base, 'demo-studio', attemptFor(input)), /Unexpected/)
 })
+
+test('seat retries use a stable key and never send a quantity', async t => {
+  const choice = { slotId: 'show', seatIds: ['F-A1'] }
+  const attempt = attemptFor(choice)
+  assert.equal(attemptFor(choice, attempt).key, attempt.key)
+  assert.notEqual(attemptFor({ ...choice, seatIds: ['F-A2'] }, attempt).key, attempt.key)
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    assert.deepEqual(JSON.parse(init.body), choice)
+    return Response.json({ ...hold, ...choice, quantity: 1 }, { status: 201 })
+  })
+  assert.deepEqual((await createHold(base, 'demo-hall', attempt)).seatIds, choice.seatIds)
+})

@@ -28,7 +28,10 @@ import dev.spotlock.booking.adapter.out.persistence.HoldStore;
 import dev.spotlock.events.OrderConfirmed;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {"spotlock.outbox.enabled=false", "spring.kafka.listener.auto-startup=false",
         "spotlock.holds.expiry-initial-delay=PT1H"})
@@ -77,6 +80,8 @@ class SeatHoldIT {
 
     @Test
     void oneWinnerEvenAfterRedisKeyLossAndDuplicateConfirmation() throws Exception {
+        mvc.perform(get("/public/other/slots/" + slot + "/seats")).andExpect(status().isNotFound());
+        checkSeat("AVAILABLE");
         int guests = 24;
         var ready = new CyclicBarrier(guests);
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -102,6 +107,7 @@ class SeatHoldIT {
         assertThat(checkout.findActive(hold.holdId()).orElseThrow().priceTiers())
                 .extracting(tier -> tier.name()).containsExactly("Floor");
         assertThat(request(winner, "\"seatIds\":[\"B1\"]")).isEqualTo(409);
+        checkSeat("HELD");
         redis.delete(key);
         assertThat(request("lost", "\"seatIds\":[\"A1\"]")).isEqualTo(409);
         assertThat(redis.hasKey(key)).isFalse();
@@ -111,11 +117,18 @@ class SeatHoldIT {
         assertThat(request("sold", "\"seatIds\":[\"A1\"]")).isEqualTo(409);
         assertThat(jdbc.queryForMap("SELECT held, sold FROM slot WHERE id = ?", slot))
                 .containsEntry("held", 0).containsEntry("sold", 1);
+        checkSeat("SOLD");
         assertThat(lifecycle.cancelSale(tenant, order)).isTrue();
+        checkSeat("AVAILABLE");
         var replacement = holds.reserveSeat(slug, slot, "A1", "new");
         assertThat(lifecycle.release(UUID.randomUUID(), tenant,
                 new OrderConfirmed(UUID.randomUUID(), replacement.holdId(), slot, 1))).isTrue();
         assertThat(redis.hasKey(key)).isFalse();
+        checkSeat("AVAILABLE");
+        assertThat(jdbc.queryForList("""
+                SELECT body->'payload'->>'state' FROM booking_outbox
+                WHERE tenant_id = ? AND body->>'type' = 'seat.state-changed' ORDER BY id
+                """, String.class, tenant)).containsExactly("HELD", "SOLD", "AVAILABLE", "HELD", "AVAILABLE");
     }
 
     @Test
@@ -127,10 +140,19 @@ class SeatHoldIT {
         jdbc.update("UPDATE booking_hold SET expires_at = clock_timestamp() WHERE id = ?", hold.holdId());
         assertThat(lifecycle.expire(new HoldLifecycle.Key(tenant, hold.holdId()))).isTrue();
         assertThat(redis.hasKey(key)).isFalse();
+        checkSeat("AVAILABLE");
         var next = holds.reserveSeat(slug, slot, "A1", "next");
         assertThat(lifecycle.convert(UUID.randomUUID(), tenant,
                 new OrderConfirmed(UUID.randomUUID(), next.holdId(), slot, 1))).isTrue();
         assertThat(redis.hasKey(key)).isFalse();
+    }
+
+    private void checkSeat(String state) throws Exception {
+        mvc.perform(get("/public/" + slug + "/slots/" + slot + "/seats"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.seats[0].id").value("A1"))
+                .andExpect(jsonPath("$.seats[0].state").value(state))
+                .andExpect(jsonPath("$.seats[0].holdId").doesNotExist());
     }
 
     private int request(String idempotencyKey, String selection) throws Exception {

@@ -227,6 +227,17 @@ active or converted hold per seat even if Redis loses the key. Confirmation
 checks the hold version and expiry before moving capacity from held to sold.
 Release, expiry processing and sale cancellation free the seat for reuse.
 
+#### Watch a seated session
+
+Open `GET /public/{tenantSlug}/slots/{slotId}/seat-events` through the gateway
+with EventSource. On each connection, load `GET /public/{tenantSlug}/slots/{slotId}/seats`.
+The snapshot includes the slot version and seats in layout order with their
+section, row, number, zone, accessibility flag and state. The gateway streams
+`seat` events such as `{"seatId":"A1","version":7,"state":"HELD"}`.
+States are `AVAILABLE`, `HELD` and `SOLD`. Ignore older or duplicate versions.
+Fetch another snapshot after a gap or reconnect. The browser also checks the
+snapshot every 30 seconds to recover from missed events.
+
 #### Read public availability
 
 List published offerings with `GET /public/{tenantSlug}/offerings`.
@@ -579,7 +590,7 @@ Replaying a payment must leave one confirmation, one capacity change and one tic
 | `order.cancelled`, `order.refunded` (v1) | orderId, holdId, slotId, quantity, optional startsAt and endsAt |
 | `waitlist.offer-created` | offerId, entryId, slotId, offeringId, tenantSlug, quantity, email, expiresAt, token |
 | `ticket.checked-in` | ticketId, orderId (absent on older events), slotId, scannedAt, door, result |
-| `seat.state-changed` | slotId, seatId, state |
+| `seat.state-changed` | slug, slotId, seatId, version, state |
 
 ## Webhooks to tenants
 
