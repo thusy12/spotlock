@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.annotation.DirtiesContext;
@@ -40,7 +41,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @Testcontainers
 @DirtiesContext
-@SpringBootTest(properties = "spotlock.outbox.initial-delay=PT1H")
+@SpringBootTest(properties = {"spotlock.outbox.initial-delay=PT1H", "spring.kafka.listener.auto-startup=false"})
 class HoldOutboxIT {
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17");
@@ -63,10 +64,20 @@ class HoldOutboxIT {
     @Autowired private OutboxPublisher publisher;
     @Autowired private JsonMapper json;
     @Autowired private KafkaTemplate<String, String> kafka;
+    @Autowired private KafkaListenerEndpointRegistry listeners;
     @MockitoBean private JwtDecoder decoder;
 
     @Test
     void publishesCommittedHoldOnceOnRetryAndRollsBackTheHoldAndEventTogether() throws Exception {
+        // Separate cold broker startup from the time budget for processing an order.
+        var orders = listeners.getListenerContainers().stream()
+                .filter(container -> "booking-order-confirmations".equals(container.getGroupId()))
+                .findFirst().orElseThrow();
+        orders.start();
+        await().alias("booking consumer assigned orders partition").atMost(Duration.ofMinutes(1))
+                .untilAsserted(() -> assertThat(orders.getAssignedPartitions())
+                        .contains(new TopicPartition(OrderConfirmed.TOPIC, 0)));
+
         UUID tenantId = UUID.randomUUID();
         UUID slotId = SlotFixture.createSlot(jdbc, tenantId, "outbox-demo");
         transactions.executeWithoutResult(transaction -> {
