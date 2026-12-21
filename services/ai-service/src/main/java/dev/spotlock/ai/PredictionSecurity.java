@@ -18,6 +18,7 @@ import org.springframework.security.web.SecurityFilterChain;
 
 @Configuration(proxyBeanMethods = false)
 class PredictionSecurity {
+    private static final Set<String> MANAGERS = Set.of("OWNER", "MANAGER");
     private static final Set<String> STAFF = Set.of("OWNER", "MANAGER", "STAFF");
 
     @Bean
@@ -25,20 +26,22 @@ class PredictionSecurity {
         return http.csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(routes -> routes
+                        .requestMatchers(HttpMethod.GET, "/internal/waitlist-estimates")
+                        .access((auth, ctx) -> new AuthorizationDecision(allowed(auth.get().getPrincipal(), MANAGERS)))
                         .requestMatchers(HttpMethod.GET, "/predictions/no-show")
-                        .access((auth, ctx) -> new AuthorizationDecision(allowed(auth.get().getPrincipal())))
+                        .access((auth, ctx) -> new AuthorizationDecision(allowed(auth.get().getPrincipal(), STAFF)))
                         .requestMatchers(HttpMethod.POST, "/predictions/{id}/decision")
-                        .access((auth, ctx) -> new AuthorizationDecision(allowed(auth.get().getPrincipal())))
+                        .access((auth, ctx) -> new AuthorizationDecision(allowed(auth.get().getPrincipal(), STAFF)))
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(Customizer.withDefaults())).build();
     }
 
-    static boolean allowed(Object principal) {
+    static boolean allowed(Object principal, Set<String> permitted) {
         return principal instanceof Jwt jwt && "spotlock-web".equals(jwt.getClaims().get("azp"))
                 && jwt.getSubject() != null && !jwt.getSubject().isBlank()
                 && jwt.getClaims().get("realm_access") instanceof Map<?, ?> access
                 && access.get("roles") instanceof Collection<?> roles
-                && roles.stream().anyMatch(role -> role instanceof String && STAFF.contains(role))
+                && roles.stream().anyMatch(role -> role instanceof String && permitted.contains(role))
                 && jwt.getClaims().get("tenant_id") instanceof String tenant
                 && tenant.matches("(?i)[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}");
     }

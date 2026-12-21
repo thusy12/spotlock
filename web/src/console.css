@@ -37,3 +37,12 @@
 .risk-badge { display:inline-block; border-radius:20px; padding:5px 10px; color:#134e4a; background:#ccebe3; margin-bottom:6px; }
 .risk-panel ul { padding-left:18px; margin:0 0 6px; font-size:14px; line-height:1.5; }
 .risk-panel .console-tools { margin:0; }
+.suggestions { margin:16px 0; padding:16px; background:#f0f8f6; border:1px solid #c8ded8; border-radius:14px; }
+.suggestions summary { cursor:pointer; font-weight:650; color:#134e4a; }
+.suggestions p,.suggestions ol { margin:10px 0; line-height:1.55; font-size:14px; }
+.suggestions ol { padding-left:22px; max-height:240px; overflow:auto; }
+.suggestions select { min-width:0; max-width:100%; }
+.suggestion-list { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr)); }
+.suggestion-list section { padding:16px; background:white; border-radius:12px; }
+.suggestion-list h2 { font-size:18px; color:#134e4a; }
+.suggestion-list button { background:#134e4a; color:white; border:0; border-radius:9px; font-weight:600; padding:10px 14px; }

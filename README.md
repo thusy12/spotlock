@@ -337,6 +337,28 @@ The worker reads retained events on its first start. A missing hold or schedule 
 corresponding duration null. An empty check-in count alone cannot establish a no-show.
 Run `.\mvnw.cmd -pl services/ai-service -am verify` with Docker for an isolated Kafka and PostgreSQL test.
 
+### Review schedule and waitlist suggestions
+
+Sign in as a manager or owner and open **Console > Bookings > Schedule and waitlist suggestions**.
+Choose the week and session, then select **Review suggestions**. Previewing only records the
+proposal for audit. It leaves the schedule, reservations and invitation order unchanged.
+
+For a local example, sell all four spots of a session at least 24 hours in advance.
+Leave room in the venue schedule immediately after it. Join the waitlist as a group
+of three and then a group of two using different email addresses.
+
+- **Apply extra session** publishes a separate session at the displayed time. Check
+  staffing first. The existing guests and waitlist stay with the original session.
+- **Apply waitlist order** changes the priority of the displayed groups the next time
+  capacity opens. Offers still require enough spots for the entire group. Until approval,
+  the existing order remains in effect. With no tenant estimates, the smaller group
+  comes first in this example. If the order already matches, there is nothing to apply.
+
+Review again for another action. Proposals expire after ten minutes. The booking service
+can use the local AI service at `http://localhost:8085` via `SPOTLOCK_AI_URL`. Without
+complete tenant estimates it shows a group-size suggestion with no attendance percentages.
+See [approval rules](docs/05-api-and-events.md#manager-suggestions) for the exact criteria.
+
 ### Check a prediction in the console
 
 Open **Console > Bookings** and choose **Show no-show risk** on an upcoming confirmed
