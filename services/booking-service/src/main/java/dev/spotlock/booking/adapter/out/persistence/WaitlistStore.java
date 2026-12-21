@@ -189,6 +189,7 @@ public class WaitlistStore {
                 JOIN tenant t ON t.id = s.tenant_id AND t.status = 'ACTIVE'
                 JOIN venue v ON v.tenant_id = o.tenant_id AND v.id = o.venue_id
                 WHERE s.tenant_id = ? AND s.id = ? AND s.status = 'OPEN' AND o.status = 'PUBLISHED' AND o.type <> 'SEATED_EVENT'
+                    AND (o.sale_id IS NULL OR o.sale_ends_at <= clock_timestamp())
                     AND s.starts_at > clock_timestamp()
                     AND (o.booking_opens_at IS NULL OR o.booking_opens_at <= clock_timestamp())
                     AND (o.booking_closes_at IS NULL OR o.booking_closes_at > clock_timestamp())

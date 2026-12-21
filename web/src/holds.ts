@@ -20,14 +20,17 @@ export function countdown(seconds: number) {
 
 export class HoldConflict extends Error {}
 
-export async function createHold(base: string, slug: string, attempt: Attempt): Promise<Hold> {
+export async function createHold(base: string, slug: string, attempt: Attempt, admission?: { sale: string; token: string }): Promise<Hold> {
   const { slotId, quantity, seatIds, key } = attempt
-  const response = await fetch(new URL('/public/' + encodeURIComponent(slug) + '/holds', base), {
+  const sale = admission ? '/sales/' + encodeURIComponent(admission.sale) : ''
+  const response = await fetch(new URL('/public/' + encodeURIComponent(slug) + sale + '/holds', base), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key,
+      ...(admission ? { 'X-Admission-Token': admission.token } : {}) },
     body: JSON.stringify({ slotId, quantity, seatIds }),
     signal: AbortSignal.timeout(12000),
   })
+  if (response.status === 403) throw new Error('Check your waiting-room pass and refresh this page.')
   if (response.status === 409 || response.status === 404) {
     throw new HoldConflict(seatIds ? 'That seat is unavailable. Choose another seat.' : 'That quantity is unavailable. Try fewer spots or another time.')
   }

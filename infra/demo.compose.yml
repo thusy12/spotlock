@@ -44,6 +44,7 @@ services:
       <<: *core
       SPOTLOCK_NOTIFICATION_SECRET: ${SPOTLOCK_NOTIFICATION_SECRET:?required}
       SPOTLOCK_AI_URL: http://ai:8085
+      SPOTLOCK_ADMISSION_SECRET: ${SPOTLOCK_ADMISSION_SECRET:?required}
       SPOTLOCK_REDIS_HOST: redis
       BOOKING_DB_URL: jdbc:postgresql://postgres:5432/spotlock_booking
     depends_on:
@@ -103,6 +104,7 @@ services:
       context: ../services/waiting-room-service/target
       dockerfile: ../../../infra/Dockerfile
     environment:
+      SPOTLOCK_ADMISSION_SECRET: ${SPOTLOCK_ADMISSION_SECRET:?required}
       SPOTLOCK_REDIS_HOST: redis
       SPOTLOCK_BOOKING_URL: http://booking:8082
       SPOTLOCK_ISSUER_URI: http://keycloak:8080/realms/spotlock
@@ -115,6 +117,7 @@ services:
       context: ../services/gateway/target
       dockerfile: ../../../infra/Dockerfile
     environment:
+      SPOTLOCK_ADMISSION_SECRET: ${SPOTLOCK_ADMISSION_SECRET:?required}
       SPOTLOCK_REDIS_HOST: redis
       SPOTLOCK_WAITING_ROOM_URL: http://waiting-room:8086
       SPOTLOCK_KAFKA_BOOTSTRAP_SERVERS: kafka:29092

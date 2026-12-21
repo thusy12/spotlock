@@ -21,8 +21,10 @@ public class HoldStore {
     private final OutboxWriter outbox;
 
     private final SeatClaims claims;
+    private final AdmissionCheck admissions;
 
-    HoldStore(JdbcTemplate jdbc, PublicTenantScope tenantScope, OutboxWriter outbox, SeatClaims claims) {
+    HoldStore(JdbcTemplate jdbc, PublicTenantScope tenantScope, OutboxWriter outbox, SeatClaims claims, AdmissionCheck admissions) {
+        this.admissions = admissions;
         this.claims = claims;
         this.jdbc = jdbc;
         this.tenantScope = tenantScope;
@@ -31,27 +33,30 @@ public class HoldStore {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Hold reserve(String slug, UUID slotId, int quantity, String idempotencyKey) {
-        return reserve(slug, slotId, quantity, idempotencyKey, null);
+        return reserve(slug, slotId, quantity, idempotencyKey, null, null, null);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Hold reserveSeat(String slug, UUID slotId, String seatId, String idempotencyKey) {
-        return reserve(slug, slotId, 1, idempotencyKey, seatId);
+        return reserve(slug, slotId, 1, idempotencyKey, seatId, null, null);
     }
 
-    private Hold reserve(String slug, UUID slotId, int quantity, String idempotencyKey, String seatId) {
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Hold reserve(String slug, UUID slotId, int quantity, String idempotencyKey, String seatId,
+                        UUID sale, String pass) {
         UUID tenantId = tenantScope.resolveWithinTransaction(slug)
                 .orElseThrow(() -> new Rejected(Reason.SLOT_NOT_FOUND));
 
+        UUID admission = admissions.verify(tenantId, slotId, quantity, sale, pass);
         // The transaction lock serializes retries for a given business and key.
         jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", tenantId + ":" + idempotencyKey);
         var existing = jdbc.query("""
-                SELECT id, slot_id, quantity, expires_at, seat_id FROM booking_hold
-                WHERE tenant_id = ? AND idempotency_key = ?
+                SELECT id, slot_id, quantity, expires_at, seat_id, admission_id FROM booking_hold
+                WHERE tenant_id = ? AND idempotency_key = ? AND admission_id IS NOT DISTINCT FROM ?
                 """, (row, index) -> new Hold(row.getObject("id", UUID.class), row.getObject("slot_id", UUID.class),
                 row.getInt("quantity"), row.getObject("expires_at", OffsetDateTime.class).toInstant(),
                 seats(row.getString("seat_id"))),
-                tenantId, idempotencyKey);
+                tenantId, idempotencyKey, admission);
         if (!existing.isEmpty()) {
             Hold hold = existing.getFirst();
             if (!hold.slotId().equals(slotId) || hold.quantity() != quantity || !hold.seatIds().equals(seats(seatId))) {
@@ -86,7 +91,7 @@ public class HoldStore {
         }
 
         return insert(tenantId, new Hold(holdId, slotId, quantity, expiry.getFirst().toInstant(), seats(seatId)),
-                idempotencyKey, zone);
+                idempotencyKey, zone, admission);
     }
 
     private String claimSeat(UUID tenant, UUID slot, String seat, UUID hold) {
@@ -110,18 +115,17 @@ public class HoldStore {
 
     // Caller has already reserved this quantity in slot.held in the same transaction.
     Hold recordHold(UUID tenantId, UUID slotId, int quantity, String idempotencyKey, OffsetDateTime expiresAt) {
-        return insert(tenantId, new Hold(UUID.randomUUID(), slotId, quantity, expiresAt.toInstant()), idempotencyKey, null);
+        return insert(tenantId, new Hold(UUID.randomUUID(), slotId, quantity, expiresAt.toInstant()), idempotencyKey, null, null);
     }
 
-    private Hold insert(UUID tenantId, Hold hold, String key, String zone) {
+    private Hold insert(UUID tenantId, Hold hold, String key, String zone, UUID admission) {
         int inserted = jdbc.update("""
-                INSERT INTO booking_hold (tenant_id, id, slot_id, quantity, idempotency_key, expires_at, seat_id, seat_zone)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (tenant_id, slot_id, seat_id)
-                    WHERE seat_id IS NOT NULL AND status IN ('ACTIVE', 'CONVERTED') DO NOTHING
+                INSERT INTO booking_hold (tenant_id, id, slot_id, quantity, idempotency_key, expires_at, seat_id, seat_zone, admission_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT DO NOTHING
                 """, tenantId, hold.holdId(), hold.slotId(), hold.quantity(), key,
                 hold.expiresAt().atOffset(java.time.ZoneOffset.UTC),
-                hold.seatIds().isEmpty() ? null : hold.seatIds().getFirst(), zone);
+                hold.seatIds().isEmpty() ? null : hold.seatIds().getFirst(), zone, admission);
         if (inserted == 0) {
             throw new Rejected(Reason.SLOT_UNAVAILABLE);
         }

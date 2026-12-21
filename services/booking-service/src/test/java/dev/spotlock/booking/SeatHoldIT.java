@@ -38,6 +38,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Testcontainers
 @AutoConfigureMockMvc
 class SeatHoldIT {
+    private static final String SECRET = UUID.randomUUID().toString();
+
     @Container
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17");
     @Container
@@ -45,6 +47,7 @@ class SeatHoldIT {
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry properties) {
+        properties.add("SPOTLOCK_ADMISSION_SECRET", () -> SECRET);
         properties.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         properties.add("spring.datasource.username", POSTGRES::getUsername);
         properties.add("spring.datasource.password", POSTGRES::getPassword);
@@ -145,6 +148,37 @@ class SeatHoldIT {
         assertThat(lifecycle.convert(UUID.randomUUID(), tenant,
                 new OrderConfirmed(UUID.randomUUID(), next.holdId(), slot, 1))).isTrue();
         assertThat(redis.hasKey(key)).isFalse();
+    }
+
+    @Test
+    void saleCannotBeBypassedWithTheNormalHoldPathOrReusedForAnotherSeat() throws Exception {
+        UUID sale = UUID.randomUUID();
+        UUID offering = jdbc.queryForObject("""
+                UPDATE offering SET sale_id = ?, sale_ends_at = now() + interval '1 hour'
+                WHERE tenant_id = ? RETURNING id
+                """, UUID.class, sale, tenant);
+        assertThat(request("missing", "\"seatIds\":[\"A1\"]")).isEqualTo(403);
+        var claims = new com.nimbusds.jwt.JWTClaimsSet.Builder().issuer("https://waiting-room.spotlock.invalid")
+                .subject(UUID.randomUUID().toString()).audience("spotlock-holds").claim("sale", sale.toString())
+                .claim("tenant", tenant.toString()).claim("offering", offering.toString()).claim("limit", 1)
+                .expirationTime(java.util.Date.from(java.time.Instant.now().plusSeconds(60))).build();
+        var jwt = new com.nimbusds.jwt.SignedJWT(new com.nimbusds.jose.JWSHeader(com.nimbusds.jose.JWSAlgorithm.HS256), claims);
+        jwt.sign(new com.nimbusds.jose.crypto.MACSigner(SECRET));
+        String pass = jwt.serialize();
+        assertThat(reserve(sale, pass, "first", "A1")).isEqualTo(201);
+        assertThat(reserve(sale, pass, "first", "A1")).isEqualTo(201);
+        assertThat(reserve(sale, pass, "second", "B1")).isEqualTo(409);
+        assertThat(reserve(UUID.randomUUID(), pass, "wrong", "B1")).isEqualTo(403);
+        assertThat(jdbc.queryForObject("SELECT held FROM slot WHERE id = ?", Integer.class, slot)).isOne();
+        redis.delete(key);
+    }
+
+    private int reserve(UUID sale, String pass, String attempt, String seat) throws Exception {
+        return mvc.perform(post("/public/" + slug + "/sales/" + sale + "/holds")
+                        .header("Idempotency-Key", attempt).header("X-Admission-Token", pass)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"slotId\":\"" + slot + "\",\"seatIds\":[\"" + seat + "\"]}"))
+                .andReturn().getResponse().getStatus();
     }
 
     private void checkSeat(String state) throws Exception {

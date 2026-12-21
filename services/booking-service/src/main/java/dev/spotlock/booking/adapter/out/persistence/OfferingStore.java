@@ -96,6 +96,24 @@ public class OfferingStore {
                 this::read, tenantId, id).stream().findFirst();
     }
 
+    public void configureSale(UUID tenant, UUID offering, UUID sale, long opensAt, boolean remove) {
+        scope(tenant);
+        if (remove) {
+            jdbc.update("""
+                    UPDATE offering SET sale_id = NULL, sale_ends_at = NULL
+                    WHERE tenant_id = ? AND id = ? AND sale_id = ?
+                    """, tenant, offering, sale);
+            return;
+        }
+        int changed = jdbc.update("""
+                UPDATE offering SET sale_id = ?, sale_ends_at = to_timestamp(? / 1000.0) + interval '24 hours'
+                WHERE tenant_id = ? AND id = ? AND (sale_id IS NULL OR sale_id = ? OR sale_ends_at <= clock_timestamp())
+                """, sale, opensAt, tenant, offering, sale);
+        if (changed == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Could not activate this sale.");
+        }
+    }
+
     public boolean delete(UUID tenantId, UUID id) {
         scope(tenantId);
         return jdbc.update("DELETE FROM offering WHERE tenant_id = ? AND id = ?", tenantId, id) != 0;

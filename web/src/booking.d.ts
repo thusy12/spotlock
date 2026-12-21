@@ -19,6 +19,7 @@ export interface Availability {
   offeringId: string
   timeZone: string
   slots: Array<AvailableSlot>
+  saleId: string | null
 }
 
 export interface HoldInput {

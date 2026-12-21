@@ -37,12 +37,14 @@ public class BookingSecurity {
                         .requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs.yaml").permitAll()
                         .requestMatchers(HttpMethod.GET, "/public/{tenantSlug}/slots/{slot}/seats", "/public/{tenantSlug}/offerings",
                                 "/public/{tenantSlug}/offerings/{id}/availability").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/public/{tenantSlug}/holds", "/public/{tenantSlug}/waitlist",
+                        .requestMatchers(HttpMethod.POST, "/public/{tenantSlug}/sales/{sale}/holds",
+                                "/public/{tenantSlug}/holds", "/public/{tenantSlug}/waitlist",
                                 "/public/waitlist-offers/{id}/accept").permitAll()
                         .requestMatchers(HttpMethod.GET, "/public/waitlist-offers/{id}").permitAll()
                         .requestMatchers("/internal/notifications/{tenant}/sessions/{slot}",
                                 "/internal/notifications/{tenant}/offers/{id}").permitAll()
                         .requestMatchers(HttpMethod.GET, "/internal/holds/{id}").hasAuthority("CHECKOUT_HOLD_READ")
+                        .requestMatchers("/internal/offerings/*/sales/*").hasAnyRole("OWNER", "MANAGER")
                         .requestMatchers("/webhook-subscriptions", "/webhook-subscriptions/**",
                                 "/webhook-deliveries", "/webhook-deliveries/**").hasRole("OWNER")
                         .requestMatchers("/api-keys", "/api-keys/{id}", "/tenant", "/tenant/**", "/tenants").hasRole("OWNER")

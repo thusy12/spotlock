@@ -18,6 +18,19 @@ class OfferingLookup {
         booking = builder.baseUrl(url).build();
     }
 
+    void bind(Sale sale, String token, boolean remove) {
+        try {
+            var request = remove ? booking.delete() : booking.put();
+            request.uri("/internal/offerings/{offering}/sales/{sale}?opensAt={opens}",
+                            sale.offeringId(), sale.id(), sale.opensAt().toEpochMilli())
+                    .headers(headers -> headers.setBearerAuth(token)).retrieve().toBodilessEntity();
+        } catch (HttpClientErrorException.Conflict conflict) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Another sale is active for this offering.");
+        } catch (RestClientException unavailable) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Cannot update the sale. Retry with the same key.");
+        }
+    }
+
     void requireOwned(UUID offering, String token) {
         try {
             booking.get().uri("/offerings/{id}", offering).headers(headers -> headers.setBearerAuth(token))

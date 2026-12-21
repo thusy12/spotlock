@@ -40,7 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @Testcontainers
-@SpringBootTest
+@SpringBootTest(properties = "spotlock.admissions.scheduled=false")
 @AutoConfigureMockMvc
 class WaitingRoomIT {
     @Container
@@ -48,10 +48,12 @@ class WaitingRoomIT {
 
     @DynamicPropertySource
     static void infrastructure(DynamicPropertyRegistry properties) {
+        properties.add("SPOTLOCK_ADMISSION_SECRET", () -> UUID.randomUUID().toString());
         properties.add("spring.data.redis.host", REDIS::getHost);
         properties.add("spring.data.redis.port", REDIS::getFirstMappedPort);
     }
 
+    @Autowired private AdmissionScheduler scheduler;
     @Autowired private SaleQueue queue;
     @Autowired private SaleStore sales;
     @Autowired private StringRedisTemplate redis;
@@ -68,7 +70,8 @@ class WaitingRoomIT {
     @AfterEach
     void clean() {
         if (sale != null) {
-            redis.delete(SaleStore.keys(sale));
+            redis.delete(SaleStore.keys(sale).subList(0, 5));
+            redis.opsForZSet().remove(SaleStore.SCHEDULE, sale.toString());
         }
         redis.delete("spotlock:create-sale:" + tenant + ":" + request);
     }
@@ -89,10 +92,40 @@ class WaitingRoomIT {
         int position = 1;
         for (var entry : draw) {
             UUID visitor = UUID.fromString(entry.getValue());
-            assertThat(queue.lookup(sale, visitor)).isEqualTo(new SaleQueue.Position(visitor, position++, false));
+            assertThat(queue.lookup(sale, visitor)).isEqualTo(new SaleQueue.Position(visitor, position++, false, 0, null, null));
         }
         assertThat(queue.join(sale, "early-0").visitorId()).isEqualTo(early.getFirst().visitorId());
         assertThat(redis.opsForZSet().size(keys.get(1))).isEqualTo(34);
+    }
+
+    @Test
+    void replicasShareTheRollingBudgetAndRefreshingDoesNotExtendThePass() throws Exception {
+        sale = sales.create(tenant, new Sale.Settings(offering, Instant.now().plusSeconds(600), 2, 1), request).id();
+        var visitors = IntStream.range(0, 4).mapToObj(i -> queue.join(sale, "guest-" + i).visitorId()).toList();
+        assertThat(scheduler.admit(sale)).isZero();
+        var keys = SaleStore.keys(sale);
+        var first = redis.opsForZSet().range(keys.get(1), 0, 1);
+        redis.opsForHash().put(keys.getFirst(), "opens", "0");
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var one = pool.submit(() -> scheduler.admit(sale));
+            var two = pool.submit(() -> scheduler.admit(sale));
+            assertThat(one.get() + two.get()).isEqualTo(2);
+        }
+        assertThat(scheduler.admit(sale)).isZero();
+        for (UUID visitor : visitors) {
+            var place = queue.lookup(sale, visitor);
+            if (first.contains(visitor.toString())) {
+                assertThat(place.position()).isZero();
+                assertThat(place.admissionToken()).isNotBlank();
+                assertThat(queue.lookup(sale, visitor)).isEqualTo(place);
+
+            } else {
+                assertThat(place.admissionToken()).isNull();
+                assertThat(place.estimatedWaitSeconds()).isPositive();
+            }
+        }
+        first.forEach(visitor -> redis.opsForZSet().add(keys.get(4), visitor, System.currentTimeMillis() - 61000));
+        assertThat(scheduler.admit(sale)).isEqualTo(2);
     }
 
     @Test

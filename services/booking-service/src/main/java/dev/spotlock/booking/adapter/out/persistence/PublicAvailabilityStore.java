@@ -71,7 +71,8 @@ public class PublicAvailabilityStore {
 
     public Optional<Availability> availability(String slug, UUID offeringId, Instant from, Instant to, Instant now) {
         return tenantScope.resolveWithinTransaction(slug).flatMap(tenantId -> jdbc.query("""
-                SELECT v.time_zone, s.id AS slot_id, s.starts_at, s.ends_at,
+                SELECT v.time_zone, CASE WHEN o.sale_ends_at > clock_timestamp() THEN o.sale_id END AS sale_id,
+                       s.id AS slot_id, s.starts_at, s.ends_at,
                        s.capacity - s.held - s.sold AS remaining_capacity
                 FROM offering o
                 JOIN tenant t ON t.id = o.tenant_id AND t.status = 'ACTIVE'
@@ -86,6 +87,7 @@ public class PublicAvailabilityStore {
             }
 
             String timeZone = rows.getString("time_zone");
+            UUID sale = rows.getObject("sale_id", UUID.class);
             var slots = new ArrayList<AvailableSlot>();
             do {
                 UUID slotId = rows.getObject("slot_id", UUID.class);
@@ -96,7 +98,7 @@ public class PublicAvailabilityStore {
                             rows.getInt("remaining_capacity")));
                 }
             } while (rows.next());
-            return Optional.of(new Availability(offeringId, timeZone, List.copyOf(slots)));
+            return Optional.of(new Availability(offeringId, timeZone, List.copyOf(slots), sale));
         }, from.atOffset(ZoneOffset.UTC), to.atOffset(ZoneOffset.UTC), now.atOffset(ZoneOffset.UTC),
                 tenantId, offeringId));
     }
@@ -104,7 +106,7 @@ public class PublicAvailabilityStore {
     public record PublishedOffering(UUID id, String name, String description, String type, int durationMinutes,
                                     List<OfferingStore.PriceTier> priceTiers) {}
 
-    public record Availability(UUID offeringId, String timeZone, List<AvailableSlot> slots) {}
+    public record Availability(UUID offeringId, String timeZone, List<AvailableSlot> slots, UUID saleId) {}
 
     public record AvailableSlot(UUID slotId, Instant startsAt, Instant endsAt, int remainingCapacity) {}
 }

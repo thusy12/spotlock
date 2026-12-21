@@ -9,6 +9,9 @@ if [[ ! -e .env ]]; then
     echo "$key=$(openssl rand -hex 32)"
   done > .env
 fi
+if ! grep -q '^SPOTLOCK_ADMISSION_SECRET=' .env; then
+  echo "SPOTLOCK_ADMISSION_SECRET=$(openssl rand -hex 32)" >> .env
+fi
 # Only the order service needs a Keycloak client in the guest demo.
 python3 - <<'PY'
 import json

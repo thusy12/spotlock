@@ -175,8 +175,22 @@ The defaults are 20 requests per second and a burst of 40.
 
 ## Try the flash-sale queue
 
-Start Redis, Keycloak, booking and the updated gateway. Run the waiting room
-on port 8086 in another terminal.
+Start Redis and Keycloak. Use the same dedicated `SPOTLOCK_ADMISSION_SECRET`
+for the booking service, gateway and waiting room. Generate it once per
+local environment and load it in all three terminals before starting the
+services. This PowerShell command appends a key only if one is missing.
+
+```powershell
+if (-not (Select-String -Quiet -Path .env -Pattern '^SPOTLOCK_ADMISSION_SECRET=')) {
+  $bytes = New-Object byte[] 32
+  $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+  try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+  Add-Content -Path .env -Value ("SPOTLOCK_ADMISSION_SECRET=" + [Convert]::ToBase64String($bytes))
+}
+$env:SPOTLOCK_ADMISSION_SECRET = ((Select-String -Path .env -Pattern '^SPOTLOCK_ADMISSION_SECRET=').Line -split '=', 2)[1]
+```
+
+Run the updated booking service and gateway, then start the waiting room on port 8086.
 
 ```powershell
 .\mvnw.cmd -pl services/waiting-room-service -am package -DskipTests
@@ -198,8 +212,10 @@ Invoke-RestMethod -Uri "$queue/$($entry.visitorId)"
 ```
 
 Use a new guest key for each visitor. Reusing a key recovers the same entry.
-Check again after opening to see the final draw order. This step assigns
-positions only. Admission tokens and enforcement on holds come next.
+Open the offering in the guest calendar and choose **Join queue**. Refreshing
+recovers the same place in that browser. When admitted, the guest has five
+minutes to create one hold, then the usual checkout timer applies. To end
+the sale early, send `DELETE /sales/{saleId}` as the manager.
 
 ## Run the order service locally
 
