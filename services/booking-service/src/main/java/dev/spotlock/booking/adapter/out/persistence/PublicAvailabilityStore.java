@@ -39,6 +39,36 @@ public class PublicAvailabilityStore {
                 row.getInt("duration_minutes"), json.readValue(row.getString("price_tiers"), PRICES)), tenantId));
     }
 
+    public Optional<SeatMap> seats(String slug, UUID slot) {
+        return tenantScope.resolveWithinTransaction(slug).flatMap(tenant -> jdbc.query("""
+                SELECT s.version, item->>'id', item->>'section', item->>'row', item->>'number',
+                       item->>'zone', item->>'accessible',
+                       CASE h.status WHEN 'ACTIVE' THEN 'HELD' WHEN 'CONVERTED' THEN 'SOLD' ELSE 'AVAILABLE' END
+                FROM slot s JOIN offering o ON o.tenant_id = s.tenant_id AND o.id = s.offering_id
+                CROSS JOIN LATERAL jsonb_array_elements(o.seat_map) WITH ORDINALITY AS layout(item, position)
+                LEFT JOIN booking_hold h ON h.tenant_id = s.tenant_id AND h.slot_id = s.id
+                    AND h.seat_id = item->>'id' AND h.status IN ('ACTIVE', 'CONVERTED')
+                WHERE s.tenant_id = ? AND s.id = ? AND s.status = 'OPEN' AND s.starts_at > clock_timestamp()
+                    AND o.type = 'SEATED_EVENT' AND o.status = 'PUBLISHED'
+                ORDER BY layout.position
+                """, rows -> {
+            if (!rows.next()) {
+                return Optional.<SeatMap>empty();
+            }
+            long version = rows.getLong(1);
+            var seats = new ArrayList<SeatStatus>();
+            do {
+                seats.add(new SeatStatus(rows.getString(2), rows.getString(3), rows.getString(4), rows.getInt(5),
+                        rows.getString(6), rows.getBoolean(7), rows.getString(8)));
+            } while (rows.next());
+            return Optional.of(new SeatMap(version, seats));
+        }, tenant, slot));
+    }
+
+    public record SeatMap(long version, List<SeatStatus> seats) {}
+    public record SeatStatus(String id, String section, String row, int number, String zone,
+                             boolean accessible, String state) {}
+
     public Optional<Availability> availability(String slug, UUID offeringId, Instant from, Instant to, Instant now) {
         return tenantScope.resolveWithinTransaction(slug).flatMap(tenantId -> jdbc.query("""
                 SELECT v.time_zone, s.id AS slot_id, s.starts_at, s.ends_at,

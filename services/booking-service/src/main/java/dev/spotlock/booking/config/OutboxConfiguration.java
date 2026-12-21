@@ -31,6 +31,11 @@ class OutboxConfiguration {
     }
 
     @Bean
+    NewTopic slotsTopic() {
+        return TopicBuilder.name("booking.slots").partitions(1).replicas(1).build();
+    }
+
+    @Bean
     NewTopic ordersTopic() {
         return TopicBuilder.name(OrderConfirmed.TOPIC).partitions(1).replicas(1).build();
     }

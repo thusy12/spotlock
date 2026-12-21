@@ -21,7 +21,7 @@ import dev.spotlock.booking.adapter.out.persistence.PublicAvailabilityStore.Avai
 import dev.spotlock.booking.adapter.out.persistence.PublicAvailabilityStore.PublishedOffering;
 
 @RestController
-@RequestMapping("/public/{tenantSlug}/offerings")
+@RequestMapping("/public/{tenantSlug}")
 public class PublicAvailabilityController {
     private final PublicAvailabilityStore store;
 
@@ -29,13 +29,19 @@ public class PublicAvailabilityController {
         this.store = store;
     }
 
-    @GetMapping
+    @GetMapping("/slots/{slot}/seats")
+    ResponseEntity<PublicAvailabilityStore.SeatMap> seats(@PathVariable String tenantSlug, @PathVariable UUID slot) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(store.seats(tenantSlug, slot)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Seat map not found.")));
+    }
+
+    @GetMapping("/offerings")
     List<PublishedOffering> list(@PathVariable String tenantSlug) {
         return store.publishedOfferings(tenantSlug)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Business not found."));
     }
 
-    @GetMapping("/{id}/availability")
+    @GetMapping("/offerings/{id}/availability")
     ResponseEntity<Availability> availability(
             @PathVariable String tenantSlug,
             @PathVariable UUID id,

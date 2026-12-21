@@ -6,6 +6,7 @@ import { Card, CardContent } from './components/ui/card'
 import { availabilityUrl, capacityLabel, freeOfferings, getJson, groupDays, offeringsUrl, validSlug } from './availability'
 import type { Availability, Offering } from './availability'
 import { HoldSummary, ReserveControls, useReservation, type Picker } from './reservation'
+import { SeatPicker } from './SeatPicker'
 import { Checkout, TicketPage } from './checkout'
 import { emailTicket } from './orders'
 import { JoinWaitlist, OfferPanel } from './WaitlistPanel'
@@ -44,7 +45,7 @@ function Problem({ error, retry }: { error: Error; retry: () => void }) {
   </div>
 }
 
-function Agenda({ data, picker }: Readonly<{ data: Availability; picker: Picker }>) {
+function Agenda({ data, picker, seated }: Readonly<{ data: Availability; picker: Picker; seated: boolean }>) {
   const groups = groupDays(data)
   const [choice, setChoice] = useState('')
   const active = groups.has(choice) ? choice : [...groups.keys()][0]
@@ -70,7 +71,7 @@ function Agenda({ data, picker }: Readonly<{ data: Availability; picker: Picker 
           <span><time dateTime={slot.startsAt}>{clock.format(new Date(slot.startsAt))}</time>
             <span className="end"> – {clock.format(new Date(slot.endsAt))}</span></span>
           <span className={'badge ' + (slot.remainingCapacity === 0 ? 'full' : slot.remainingCapacity <= 3 ? 'few' : '')}>
-            {slot.remainingCapacity === 0 ? 'Full / Join waitlist' : capacityLabel(slot.remainingCapacity)}
+            {slot.remainingCapacity === 0 && !seated ? 'Full / Join waitlist' : capacityLabel(slot.remainingCapacity)}
           </span>
         </button>
       </li>)}</ul>
@@ -79,6 +80,7 @@ function Agenda({ data, picker }: Readonly<{ data: Availability; picker: Picker 
 }
 
 function Schedule({ slug, activity }: { slug: string; activity: Offering }) {
+  const seated = activity.type === 'SEATED_EVENT'
   const picker = useReservation(base, slug, activity.id)
   const [offer, setOffer] = useState(invitation?.path === '/' + slug + '/' + activity.id ? invitation : null)
   const query = useQuery({
@@ -103,13 +105,19 @@ function Schedule({ slug, activity }: { slug: string; activity: Offering }) {
       : <>
         {query.isPending && <p role="status">Loading times…</p>}
         {query.isError && <Problem error={query.error} retry={query.refetch} />}
-        {query.data && <Agenda data={query.data} picker={picker} />}
-        {picker.selection?.slot.remainingCapacity === 0
+        {query.data && <Agenda data={query.data} picker={picker} seated={seated} />}
+        {seated && <SeatPicker key={picker.selection?.slot.slotId} base={base} slug={slug} picker={picker} activity={activity} />}
+        {!seated && (picker.selection?.slot.remainingCapacity === 0
           ? <JoinWaitlist key={picker.selection.slot.slotId} base={base} slug={slug} picker={picker} />
           : <ReserveControls picker={picker} capacity={query.data?.slots.find(
-              slot => slot.slotId === picker.selection?.slot.slotId)?.remainingCapacity ?? 0} />}
+              slot => slot.slotId === picker.selection?.slot.slotId)?.remainingCapacity ?? 0} />)}
       </>)}
   </CardContent></Card>
+}
+
+function activityLabel(type: string) {
+  if (type === 'SEATED_EVENT') return 'Seated event'
+  return type === 'CLASS' ? 'Class' : 'Timed entry'
 }
 
 function Studio() {
@@ -142,7 +150,7 @@ function Studio() {
             <h2>Activities</h2>
             {query.data.map(item => <Link key={item.id} to={'/' + slug + '/' + item.id}
               aria-current={active?.id === item.id ? 'page' : undefined}>
-              <span>{item.name}<small>{item.type === 'CLASS' ? 'Class' : 'Timed entry'} · {item.durationMinutes} min</small></span>
+              <span>{item.name}<small>{activityLabel(item.type)} · {item.durationMinutes} min</small></span>
               <span aria-hidden="true">›</span>
             </Link>)}
           </nav>

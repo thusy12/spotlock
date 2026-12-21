@@ -105,6 +105,7 @@ services:
       dockerfile: ../../../infra/Dockerfile
     environment:
       SPOTLOCK_REDIS_HOST: redis
+      SPOTLOCK_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       SPOTLOCK_AI_URL: http://ai:8085
       SPOTLOCK_BOOKING_URL: http://booking:8082
       SPOTLOCK_ORDER_URL: http://orders:8083

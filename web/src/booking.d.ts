@@ -23,7 +23,8 @@ export interface Availability {
 
 export interface HoldInput {
   slotId: string
-  quantity: number
+  quantity?: number
+  seatIds?: Array<string>
 }
 
 export interface Hold {
@@ -31,6 +32,22 @@ export interface Hold {
   slotId: string
   quantity: number
   expiresAt: string
+  seatIds: Array<string>
+}
+
+export interface SeatMap {
+  version: number
+  seats: Array<SeatStatus>
+}
+
+export interface SeatStatus {
+  id: string
+  section: string
+  row: string
+  number: number
+  zone: string
+  accessible: boolean
+  state: string
 }
 
 export interface PriceTier {

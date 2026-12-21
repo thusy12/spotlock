@@ -29,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "spring.kafka.listener.auto-startup=false",
         "SPOTLOCK_RATE_PER_SECOND=1",
         "SPOTLOCK_RATE_BURST=30",
         "SPOTLOCK_RATE_REQUESTED_TOKENS=30"

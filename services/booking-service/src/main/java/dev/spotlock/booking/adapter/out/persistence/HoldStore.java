@@ -129,6 +129,9 @@ public class HoldStore {
         outbox.append(HoldCreated.TOPIC, hold.slotId().toString(), new EventEnvelope<>(
                 UUID.randomUUID(), HoldCreated.TYPE, HoldCreated.VERSION, Instant.now(),
                 tenantId, hold.holdId().toString(), payload));
+        if (!hold.seatIds().isEmpty()) {
+            outbox.seatChanged(tenantId, hold.slotId(), hold.holdId());
+        }
         return hold;
     }
 
