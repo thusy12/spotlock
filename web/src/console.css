@@ -46,3 +46,9 @@
 .suggestion-list section { padding:16px; background:white; border-radius:12px; }
 .suggestion-list h2 { font-size:18px; color:#134e4a; }
 .suggestion-list button { background:#134e4a; color:white; border:0; border-radius:9px; font-weight:600; padding:10px 14px; }
+
+.business-reports { overflow-x:auto; overflow-wrap:anywhere; }
+.business-reports table { width:100%; border-collapse:collapse; text-align:left; font-size:14px; }
+.business-reports th,.business-reports td { padding:10px 12px; border-bottom:1px solid #c8ded8; min-width:95px; }
+.business-reports th { color:#134e4a; }
+.business-reports code { user-select:all; }

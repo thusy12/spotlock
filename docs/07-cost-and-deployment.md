@@ -89,6 +89,43 @@ Use a dedicated Ubuntu ARM64 VM with Docker Engine, Compose v2 supporting `!rese
 Python 3, curl and OpenSSL. Verify the VM's SSH host key before connecting. The SSH user
 needs non-interactive sudo for Docker. Keep the existing local Compose stack separate.
 
+### Phase 5 local rehearsal
+
+Start the local services with the instructions in the [README](../README.md#ask-claude-about-bookings).
+Use a synthetic business with sessions this week. Give the bridge a business key
+with only `sessions:read` through `SPOTLOCK_MCP_KEY`. With the gateway on port 8080
+(or `SPOTLOCK_MCP_PORT`), run the following from the repository root.
+
+```powershell
+.\mvnw.cmd -pl services/ai-service -am verify
+python infra/demo-mcp.py --local
+```
+
+The local check reads the current business week without changing bookings or keys.
+It verifies session tool discovery and the occupancy calculation. Zero capacity
+means there are no sessions to demonstrate. Select a populated week or schedule
+demo sessions before recording. Keep credentials, tenant identifiers and customer
+information out of the frame.
+
+For a short clip, show the console's sold spots and total capacity for the same
+week. In Claude Desktop ask "What is our occupancy this week? Use Spotlock and
+show the sold spots, capacity and percentage." Approve the occupancy read and
+compare the answer with the console. A successful bridge test alone leaves the
+Desktop acceptance check open.
+
+Before tagging `v0.5.0`, verify the release commit in CI, including the model
+metric and the Sonar gate, review the [Phase 5 requirements](09-roadmap.md),
+check the deployed features and confirm that the recording shows a working tool.
+
+The MCP smoke check covers reporting access and key revocation. For the rest
+of the Phase 5 checklist, open **Bookings > Reports and usage**. Check the
+active key limit and webhook access on FREE and PRO (TEN-5), compare UTC usage
+to issued tickets and AI audit rows (TEN-6), and compare the weekly CSV with
+the on-screen offering totals (RPT-4). For NOT-4, use an approved test receiver
+and verify the signature, retry and replay behavior described in
+[webhook setup](05-api-and-events.md#webhooks-to-tenants). The public guest
+deployment intentionally leaves outbound webhook credentials unset.
+
 ### Private rehearsal
 
 From the repository root in PowerShell, with Java 21, Docker and Node 24 available, run
@@ -103,10 +140,18 @@ ssh ubuntu@<vm> 'cd spotlock-demo && python3 infra/demo-smoke.py'
 
 The upload checks SHA-256 before installing each JAR under `~/spotlock-demo`. Use
 `-ConfigOnly` to reuse matching remote JARs. The first run generates private credentials
-in the VM's `.env` and initializes both databases on a fresh volume. Preserve this file
+in the VM's `.env`. The upload includes booking, order, notification, gateway and AI
+JARs. The VM creates `spotlock_ai` if missing, including on earlier PostgreSQL volumes. Preserve this file
 and the volumes across deployments. The seed adds two weeks of slots once and leaves
 existing bookings alone. Each smoke run reserves one free Studio Tour spot and checks for
 a confirmed ticket with a QR payload. Mailpit captures demo mail internally.
+
+The VM automatically runs `python3 infra/demo-mcp.py --vm` after seeding.
+The guest realm has no owner login, so the check provisions a temporary
+`sessions:read` fixture directly in the dedicated Demo Studio database.
+It verifies the available tools and occupancy through the loopback gateway,
+revokes the key even if the check fails, then expects HTTP 401 on reuse.
+No provider key is configured. Caddy keeps MCP and assistant routes private.
 
 ### Public rehearsal
 

@@ -23,6 +23,10 @@ class OrderSecurity {
                         .requestMatchers(HttpMethod.GET, "/public/orders/{id}", "/public/orders/{id}/cancel").permitAll()
                         .requestMatchers("/internal/confirmations/{tenant}/{order}",
                                 "/internal/confirmations/{tenant}/{order}/{kind}").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/reports/sales", "/usage/orders")
+                        .access((auth, ctx) -> new org.springframework.security.authorization.AuthorizationDecision(
+                                auth.get().getPrincipal() instanceof org.springframework.security.oauth2.jwt.Jwt jwt
+                                && dev.spotlock.order.checkout.SalesReportController.permitted(jwt)))
                         .requestMatchers("/check-ins", "/check-ins/manifest", "/orders", "/orders/walk-in", "/orders/{id}/remind", "/orders/{id}/resend", "/orders/{id}/cancel").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(server -> server.jwt(Customizer.withDefaults()))

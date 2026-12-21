@@ -30,7 +30,7 @@ class PredictionSecurity {
                         .requestMatchers(HttpMethod.GET, "/mcp").permitAll()
                         .requestMatchers(HttpMethod.POST, "/assistant/messages")
                         .access((auth, ctx) -> new AuthorizationDecision(allowed(auth.get().getPrincipal(), MANAGERS)))
-                        .requestMatchers(HttpMethod.GET, "/internal/waitlist-estimates")
+                        .requestMatchers(HttpMethod.GET, "/internal/waitlist-estimates", "/usage/ai")
                         .access((auth, ctx) -> new AuthorizationDecision(allowed(auth.get().getPrincipal(), MANAGERS)))
                         .requestMatchers(HttpMethod.GET, "/predictions/no-show")
                         .access((auth, ctx) -> new AuthorizationDecision(allowed(auth.get().getPrincipal(), STAFF)))

@@ -49,7 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @Testcontainers
 @DirtiesContext
-@SpringBootTest(properties = {"spotlock.outbox.enabled=false", "spotlock.orders.listener-enabled=false"})
+@SpringBootTest(properties = {"spotlock.outbox.enabled=false", "spring.kafka.listener.auto-startup=false"})
 @AutoConfigureMockMvc
 class TenantVenueIsolationIT {
     private static final UUID TENANT_A = UUID.fromString("00000000-0000-4000-8000-000000000001");

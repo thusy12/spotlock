@@ -109,6 +109,8 @@ class PredictionIT {
         assertThatThrownBy(() -> controller.draft(user(UUID.randomUUID(), "OWNER"), message, request))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
         assertThat(calls.get()).isOne();
+        assertThat(predictions.usage(tenant)).singleElement().satisfies(row -> assertThat(row.drafts()).isOne());
+        assertThat(predictions.usage(UUID.randomUUID())).isEmpty();
     }
 
     @Test

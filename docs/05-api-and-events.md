@@ -1,4 +1,4 @@
-# 05 — API and events
+# 05 â€” API and events
 
 Specification only. Endpoints are grouped by owning service; the gateway exposes them under one host.
 
@@ -9,7 +9,7 @@ Specification only. Endpoints are grouped by owning service; the gateway exposes
 | Base path | `/api/v1` (versioned in path) |
 | Auth | `Authorization: Bearer <JWT>` (Keycloak). Public endpoints (availability, holds, checkout as guest) accept anonymous calls with rate limits; flash-sale holds also need `X-Admission-Token` |
 | Tenant | Staff endpoints: tenant from JWT `tenant_id`. Public endpoints: tenant from the `{tenantSlug}` path segment |
-| Idempotency | `Idempotency-Key` header required on every POST that creates or changes state; same key + same body → same response |
+| Idempotency | `Idempotency-Key` header required on every POST that creates or changes state; same key + same body â†’ same response |
 | Errors | RFC 9457 Problem Details (`type`, `title`, `status`, `detail`, `instance`, plus `errors[]` for validation) |
 | Pagination | `?page=&size=&sort=`; response `{ content[], page{ size, number, totalElements, totalPages } }` |
 | Time | ISO 8601 with offset in responses; venue time zone included where relevant |
@@ -17,6 +17,32 @@ Specification only. Endpoints are grouped by owning service; the gateway exposes
 | Concurrency | `ETag` / `If-Match` on staff updates of offerings and slots |
 
 ## booking-service
+
+### Business plan and reports
+
+Owners can read `GET /tenant/plan` for the current plan, active key count,
+key limit and webhook eligibility. Provision plans through the existing tenant
+record. FREE and PRO allow 3 and 25 active API keys respectively by default
+(`spotlock.plan.free-keys` and `spotlock.plan.pro-keys`). Key creation locks
+the tenant before counting. A full plan returns 409 on new issuance and still
+permits retries and revocation. A downgrade preserves previously issued keys.
+
+Managers and owners can open **Bookings > Reports and usage**. The weekly CSV
+combines the selected business-local period from `/slots` with these GET routes.
+
+| Path | Result |
+|---|---|
+| `/reports/sales?from&to&zone` | Issued orders by session and currency. Net amounts are decimal strings after the recorded cancellation refund. Ended sessions contribute valid and used tickets to the no-show denominator. |
+| `/reports/refills?from&to` | Offered spots per session and spots still held by converted waitlist bookings |
+| `/usage/orders` | UTC months with issued bookings and tickets. Ticket position one records the booking. Later cancellations do not erase usage. Older tickets without issuance times are excluded. |
+| `/usage/ai` | UTC months with audited no-show scores and successful assistant drafts. A saved draft replay does not add usage. |
+
+Periods start at `from` inclusive and end at `to` exclusive, up to 31 days.
+The console groups sessions by offering, separates currencies and divides total
+counts before rounding. A missing denominator appears as N/A. The refill rate
+measures converted spots over all offered spots, including expired invitations.
+The API uses tenant-scoped SQL views over individual issuance and audit records.
+It does not publish billing events to Kafka.
 
 ### Business API keys
 
@@ -62,11 +88,11 @@ do not grant staff roles or authorize writes.
 | PATCH | `/slots/{id}` | MANAGER+ | Change capacity / close / cancel | OFF-5 |
 | GET | `/public/{tenantSlug}/offerings` | public | Published offerings | AVL-1 |
 | GET | `/public/{tenantSlug}/offerings/{id}/availability?from&to` | public | Slots with remaining capacity or seat states | AVL-1 |
-| POST | `/public/{tenantSlug}/holds` | public | Create hold `{ slotId, quantity | seatIds[] }` → `201` with `expiresAt`; `409` if not enough capacity | AVL-2,3 |
+| POST | `/public/{tenantSlug}/holds` | public | Create hold `{ slotId, quantity | seatIds[] }` â†’ `201` with `expiresAt`; `409` if not enough capacity | AVL-2,3 |
 | DELETE | `/public/holds/{holdId}` | holder | Release hold | AVL-4 |
 | POST | `/public/{tenantSlug}/waitlist` | public | Join waitlist `{ slotId, quantity, email }` | WL-2 |
 | GET | `/public/waitlist-offers/{offerId}?tenantSlug=demo-studio` | offer holder | Preview the group size, session and deadline | WL-3 |
-| POST | `/public/waitlist-offers/{offerId}/accept?tenantSlug=demo-studio` | offer holder | Accept → creates hold | WL-3 |
+| POST | `/public/waitlist-offers/{offerId}/accept?tenantSlug=demo-studio` | offer holder | Accept â†’ creates hold | WL-3 |
 | GET | `/suggestions?slotId={uuid}` | MANAGER+ | Preview demand and waitlist suggestions | AI-2, AI-3, WL-4 |
 | POST | `/suggestions/{id}/apply` | MANAGER+ | Apply one reviewed proposal using a UUID in `Idempotency-Key` | AI-6 |
 | POST | `/waitlist/{slotId}/offers` | MANAGER+ | Send offers to selected entries | WL-3 |
@@ -220,7 +246,7 @@ While the hold is active, repeating the same checkout resumes the saved order an
 
 | Method | Path | Who | Purpose | Req IDs |
 |---|---|---|---|---|
-| POST | `/public/orders` | holder | Create order from hold `{ holdId, customer, tiers[] }` → payment client secret | BKG-1, PAY-1 |
+| POST | `/public/orders` | holder | Create order from hold `{ holdId, customer, tiers[] }` â†’ payment client secret | BKG-1, PAY-1 |
 | GET | `/public/orders/{id}` | guest with `X-Order-Token` returned by POST (24 hours) | Order status, total and issued QR tickets | TKT-2 |
 | GET | `/public/orders/{id}/cancel` | guest with `X-Order-Token` | Preview the refund or read a previous cancellation | WL-1, PAY-5 |
 | POST | `/public/orders/{id}/cancel` | guest with `X-Order-Token` | Confirm with `Idempotency-Key` and `{ "expectedRefund": 4500.00 }` | WL-1, PAY-5 |
@@ -232,7 +258,7 @@ While the hold is active, repeating the same checkout resumes the saved order an
 | POST | `/orders/{id}/remind` | STAFF+ | Queue one confirm-or-release email per upcoming booking | WL-5 |
 | POST | `/public/orders/{id}/attendance` | guest with `X-Order-Token` | Confirm attendance after a reminder | WL-5 |
 | POST | `/orders/walk-in` | STAFF+ | Walk-in booking paid offline | RPT-5 |
-| POST | `/check-ins` | STAFF | Validate a scanned QR `{ slotId, payload, door, deviceId }` → result | TKT-3 |
+| POST | `/check-ins` | STAFF | Validate a scanned QR `{ slotId, payload, door, deviceId }` â†’ result | TKT-3 |
 | GET | `/check-ins/manifest?slotId` | STAFF | Ticket list for offline scanning | TKT-4 |
 | GET | `/tickets/{id}.ics` | holder | Calendar file | API-3 |
 
@@ -354,8 +380,6 @@ failed sends. A crash between SMTP acceptance and acknowledgement can duplicate 
 | Method | Path | Who | Purpose |
 |---|---|---|---|
 | GET | `/notifications` | STAFF+ | In-app notifications |
-| CRUD | `/webhook-subscriptions` | OWNER | Tenant webhooks |
-| GET | `/webhook-deliveries?status` | OWNER | Delivery log, replay |
 | CRUD | `/templates` | OWNER | Branding/language overrides |
 
 ## ai-service
@@ -441,7 +465,7 @@ Owner settings via `PUT /settings/ai` remain planned.
 | Method | Path | Who | Purpose |
 |---|---|---|---|
 | CRUD | `/sales` | MANAGER+ | Configure flash sale |
-| POST | `/public/sales/{saleId}/queue` | public | Join queue → visitor id + position |
+| POST | `/public/sales/{saleId}/queue` | public | Join queue â†’ visitor id + position |
 | GET | `/public/sales/{saleId}/queue/{visitorId}` | visitor | Position, ETA, admission token when admitted |
 | GET | `/sales/{saleId}/stats` | STAFF+ | Waiting, admitted, sold, bots blocked |
 
@@ -458,7 +482,7 @@ Envelope for every event: `eventId` (UUID), `type`, `version`, `occurredAt` (UTC
 | `orders` | orderId | `order.created`, `order.confirmed`, `order.failed`, `order.cancelled`, `order.refunded` | order | booking, notification, ai |
 | `tickets` | slotId | `ticket.issued`, `ticket.checked-in` | order | ai, notification |
 | `waiting-room` | saleId | `visitor.admitted`, `visitor.blocked` | waiting-room | ai, gateway |
-| `usage` | tenantId | `usage.recorded` (bookings, tickets, ai calls) | all | future billing |
+| `usage` (planned) | tenantId | `usage.recorded` (bookings, tickets, AI calls) | all | future billing |
 | `*.retry`, `*.dlt` | same | failed deliveries | consumers | ops replay UI |
 
 For `hold.created`, the booking service saves the hold and its event in one
@@ -510,5 +534,32 @@ Replaying a payment must leave one confirmation, one capacity change and one tic
 
 ## Webhooks to tenants
 
-Same event types as `orders`, `tickets`, `booking.waitlist`; JSON body = event envelope; header
-`Spotlock-Signature: t=<timestamp>,v1=<HMAC-SHA256>`; retries with exponential backoff for 24 h; replay from console.
+The booking service handles subscriptions and delivery for the current demo.
+Only PRO owners can subscribe or replay. Configure `SPOTLOCK_WEBHOOK_URLS`
+with comma-separated, exact HTTPS URLs of trusted receivers (no query, credentials
+or fragment) and `SPOTLOCK_WEBHOOK_SECRET` with a dedicated random deployment
+secret of at least 32 characters. Without both settings, delivery is disabled.
+No redirects are followed. Keep the secret stable. Rotating it requires replacing
+subscriptions and updating receiver keys.
+
+| Method | Path | Behavior |
+|---|---|---|
+| POST | `/webhook-subscriptions` | Body `{"endpoint":"https://example.org/hooks"}`. Returns ID and a one-time signing key. |
+| GET | `/webhook-subscriptions` | Active destinations without signing keys |
+| DELETE | `/webhook-subscriptions/{id}` | Disable a destination and stop pending deliveries |
+| GET | `/webhook-deliveries` | Latest 50 records with status and attempt counts |
+| POST | `/webhook-deliveries/{id}/replay` | Restart a failed delivery for an active subscription |
+
+Owner JWTs are required. Send a UUID in `Idempotency-Key` on POST. The console
+provides these controls under **Bookings > Reports and usage**. Each destination
+receives confirmations, failures, cancellations, refunds, valid check-ins and
+waitlist joins, offers, acceptances and expirations occurring after subscription.
+The event envelope excludes guest addresses, offer tokens and payment details.
+
+The `Spotlock-Signature` header contains `t=<unix seconds>,v1=<hex digest>`.
+Compute HMAC-SHA256 using the issued signing key as UTF-8 text and the timestamp,
+a period and the exact JSON body bytes as input. Check timestamp freshness and
+compare signatures in constant time. Deduplicate on `eventId`. Return 2xx for
+success. Other responses and transport failures retry after 10 seconds, doubling
+up to 2,560 seconds for a maximum of 24 hours. A crash after receipt can cause
+a duplicate. Replay starts a new window with the original event ID.

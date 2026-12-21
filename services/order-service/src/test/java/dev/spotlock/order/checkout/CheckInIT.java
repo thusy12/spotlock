@@ -79,6 +79,28 @@ class CheckInIT {
     }
 
     @Test
+    void reportsCountIssuedTicketsOnceAndSeparateNoShowsFromFutureTickets() throws Exception {
+        var mvc = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        when(decoder.decode("owner")).thenReturn(user(tenant, "OWNER"));
+        when(decoder.decode("staff")).thenReturn(user(tenant, "STAFF"));
+        when(decoder.decode("other")).thenReturn(user(UUID.randomUUID(), "OWNER"));
+        mvc.perform(get("/reports/sales").header("Authorization", "Bearer staff")).andExpect(status().isForbidden());
+        jdbc.update("""
+                UPDATE checkout_order SET subtotal=12.34, total=12.34, starts_at=now()-interval '2 hours',
+                    ends_at=now()-interval '1 hour' WHERE tenant_id=? AND id=?
+                """, tenant, order);
+        var day = java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+        mvc.perform(get("/reports/sales").param("from", day.minusDays(1).toString()).param("to", day.plusDays(1).toString())
+                .param("zone", "UTC").header("Authorization", "Bearer owner")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].net").value("12.34")).andExpect(jsonPath("$[0].missed").value(1));
+        mvc.perform(get("/usage/orders").header("Authorization", "Bearer owner"))
+                .andExpect(jsonPath("$[0].bookings").value(1)).andExpect(jsonPath("$[0].tickets").value(1));
+        mvc.perform(get("/usage/orders").header("Authorization", "Bearer other"))
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
     void authenticatedManifestAndOnlineScan() throws Exception {
         var mvc = MockMvcBuilders.webAppContextSetup(context)
                 .addFilters(context.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
