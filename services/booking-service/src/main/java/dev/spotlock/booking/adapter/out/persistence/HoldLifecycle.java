@@ -20,7 +20,10 @@ public class HoldLifecycle {
     private final OutboxWriter outbox;
     private final WaitlistStore waitlist;
 
-    HoldLifecycle(JdbcTemplate jdbc, OutboxWriter outbox, WaitlistStore waitlist) {
+    private final SeatClaims claims;
+
+    HoldLifecycle(JdbcTemplate jdbc, OutboxWriter outbox, WaitlistStore waitlist, SeatClaims claims) {
+        this.claims = claims;
         this.waitlist = waitlist;
         this.jdbc = jdbc;
         this.outbox = outbox;
@@ -51,7 +54,7 @@ public class HoldLifecycle {
     public boolean cancelSale(UUID tenant, OrderConfirmed order) {
         scope(tenant);
         if (jdbc.update("""
-                UPDATE booking_hold SET status = 'RELEASED'
+                UPDATE booking_hold SET status = 'RELEASED', version = version + 1
                 WHERE tenant_id = ? AND id = ? AND slot_id = ? AND quantity = ? AND status = 'CONVERTED'
                 """, tenant, order.holdId(), order.slotId(), order.quantity()) == 0) {
             return false;
@@ -76,19 +79,31 @@ public class HoldLifecycle {
                 """, eventId, tenant, order.holdId(), order.slotId(), order.quantity()) == 0) {
             return false;
         }
+        var current = jdbc.query("""
+                SELECT version, seat_id FROM booking_hold WHERE tenant_id = ? AND id = ? AND status = 'ACTIVE'
+                """, (rs, i) -> new Revision(rs.getLong(1), rs.getString(2)), tenant, order.holdId());
+        if (current.isEmpty()) {
+            return false;
+        }
+        var revision = current.getFirst();
         int changed = jdbc.update("""
-                UPDATE booking_hold SET status = ?
+                UPDATE booking_hold SET status = ?, version = version + 1
                 WHERE tenant_id = ? AND id = ? AND slot_id = ? AND quantity = ?
-                    AND status = 'ACTIVE' AND expires_at > clock_timestamp()
-                """, sale ? "CONVERTED" : "RELEASED", tenant, order.holdId(), order.slotId(), order.quantity());
+                    AND version = ? AND status = 'ACTIVE' AND expires_at > clock_timestamp()
+                """, sale ? "CONVERTED" : "RELEASED", tenant, order.holdId(), order.slotId(), order.quantity(), revision.version());
         if (changed == 0) {
             return false;
+        }
+        if (revision.seat() != null) {
+            claims.releaseOnCommit(tenant, order.slotId(), revision.seat(), order.holdId());
         }
         moveCapacity(tenant, order.slotId(), order.quantity(), sale ? order.quantity() : 0);
         outbox.append(HoldCreated.TOPIC, order.slotId().toString(), new EventEnvelope<>(UUID.randomUUID(),
                 sale ? "hold.converted" : "hold.released", 1, Instant.now(), tenant, order.orderId().toString(), order));
         return true;
     }
+
+    private record Revision(long version, String seat) {}
 
     @Transactional
     public boolean expire(Key key) {
@@ -99,11 +114,17 @@ public class HoldLifecycle {
                     WHERE tenant_id = ? AND id = ? AND status = 'ACTIVE' AND expires_at <= clock_timestamp()
                     FOR UPDATE SKIP LOCKED
                 )
-                UPDATE booking_hold h SET status = 'EXPIRED' FROM due
+                UPDATE booking_hold h SET status = 'EXPIRED', version = h.version + 1 FROM due
                 WHERE h.tenant_id = due.tenant_id AND h.id = due.id
-                RETURNING h.slot_id, h.quantity, h.expires_at
-                """, (row, index) -> new HoldExpired(key.holdId(), row.getObject(1, UUID.class),
-                row.getInt(2), row.getObject(3, OffsetDateTime.class).toInstant()), key.tenantId(), key.holdId());
+                RETURNING h.slot_id, h.quantity, h.expires_at, h.seat_id
+                """, (row, index) -> {
+                    String seat = row.getString(4);
+                    if (seat != null) {
+                        claims.releaseOnCommit(key.tenantId(), row.getObject(1, UUID.class), seat, key.holdId());
+                    }
+                    return new HoldExpired(key.holdId(), row.getObject(1, UUID.class),
+                            row.getInt(2), row.getObject(3, OffsetDateTime.class).toInstant());
+                }, key.tenantId(), key.holdId());
         if (expired.isEmpty()) {
             return false;
         }

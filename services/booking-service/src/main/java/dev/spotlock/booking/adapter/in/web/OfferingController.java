@@ -13,6 +13,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -109,8 +110,8 @@ public class OfferingController {
             }
             return null;
         }
-        if (input.status() != null && input.status() != Status.DRAFT) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Seated events must remain drafts.");
+        if (Boolean.TRUE.equals(input.waitlistEnabled())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Waitlists require quantity-based inventory.");
         }
         if (input.seatMap() == null || input.seatMap().size() != input.capacity()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Provide one seat per place in capacity.");
@@ -154,7 +155,7 @@ public class OfferingController {
                          String cancellationPolicy, OffsetDateTime bookingOpensAt, OffsetDateTime bookingClosesAt,
                          Boolean waitlistEnabled, List<@NotNull @Valid SeatInput> seatMap) {}
 
-    record SeatInput(@NotBlank String id, @NotBlank String section, @NotBlank String row,
+    record SeatInput(@NotBlank @Size(max = 128) String id, @NotBlank String section, @NotBlank String row,
                      @Positive int number, @NotBlank String zone, Boolean accessible) {
         Seat toSeat() {
             return new Seat(id.strip(), section.strip(), row.strip(), number, zone.strip(), Boolean.TRUE.equals(accessible));

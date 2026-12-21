@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -62,6 +64,17 @@ public class OfferingStore {
 
     public Optional<Offering> update(UUID tenantId, Offering offering) {
         scope(tenantId);
+        findForUpdate(tenantId, offering.id()).ifPresent(previous -> {
+            boolean seated = previous.type() == Type.SEATED_EVENT;
+            if (seated != (offering.type() == Type.SEATED_EVENT)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Create a separate offering to change seating mode.");
+            }
+            if (seated && previous.status() != Status.DRAFT &&
+                    (offering.status() == Status.DRAFT || !previous.seatMap().equals(offering.seatMap())
+                    || !previous.venueId().equals(offering.venueId()) || !previous.priceTiers().equals(offering.priceTiers()))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Published seating and prices are fixed.");
+            }
+        });
         return jdbc.query("""
                 UPDATE offering AS o SET venue_id = v.id, type = ?, name = ?, description = ?,
                     duration_minutes = ?, capacity = ?, max_per_order = ?, status = ?,
@@ -76,6 +89,11 @@ public class OfferingStore {
                 json.writeValueAsString(offering.priceTiers()), offering.cancellationPolicy(),
                 offering.bookingOpensAt(), offering.bookingClosesAt(), offering.waitlistEnabled(), seatMapJson(offering),
                 tenantId, offering.id(), offering.venueId()).stream().findFirst();
+    }
+
+    private Optional<Offering> findForUpdate(UUID tenantId, UUID id) {
+        return jdbc.query("SELECT " + COLUMNS + " FROM offering WHERE tenant_id = ? AND id = ? FOR UPDATE",
+                this::read, tenantId, id).stream().findFirst();
     }
 
     public boolean delete(UUID tenantId, UUID id) {

@@ -178,6 +178,13 @@ class TenantVenueIsolationIT {
         mvc.perform(put(path).header("Authorization", "Bearer hall")
                         .contentType(MediaType.APPLICATION_JSON).content(body.replace("Balcony", "Upper")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.seatMap[4].section").value("Upper"));
+        String published = body.replace("\"type\":", "\"status\": \"PUBLISHED\", \"type\":");
+        mvc.perform(put(path).header("Authorization", "Bearer hall")
+                        .contentType(MediaType.APPLICATION_JSON).content(published))
+                .andExpect(status().isOk());
+        mvc.perform(put(path).header("Authorization", "Bearer hall")
+                        .contentType(MediaType.APPLICATION_JSON).content(published.replace("Balcony", "Gallery")))
+                .andExpect(status().isConflict());
         rejectInvalidMaps(body);
     }
 
@@ -189,7 +196,7 @@ class TenantVenueIsolationIT {
                 body.replace("\"capacity\": 6", "\"capacity\": 7"),
                 body.replace("\"seatMap\"", "\"ignoredMap\""),
                 body.replace("SEATED_EVENT", "CLASS"),
-                body.replace("\"type\":", "\"status\": \"PUBLISHED\", \"type\":"))) {
+                body.replace("\"type\":", "\"waitlistEnabled\": true, \"type\":"))) {
             mvc.perform(post("/offerings").header("Authorization", "Bearer hall")
                             .contentType(MediaType.APPLICATION_JSON).content(invalid))
                     .andExpect(status().isBadRequest());
