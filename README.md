@@ -424,6 +424,7 @@ reclaim released capacity. The expiry event triggers compensation for an already
 Open a pull request targeting `main` and look at its **Checks** tab. GitHub runs
 `./mvnw verify` on Java 21 with Docker available for Testcontainers and runs Trivy
 against the repository for high and critical vulnerabilities and exposed secrets.
+If the wrapper cannot start, CI uses the runner's Maven for both verification and the offline ranking tests.
 Run both unit and integration tests locally with `.\mvnw.cmd verify` from the repository root with Docker Desktop running. Surefire runs unit tests and Failsafe runs the `*IT` integration tests.
 
 SonarQube Cloud runs its automatic analysis separately and reports
