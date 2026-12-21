@@ -340,10 +340,55 @@ Run `.\mvnw.cmd -pl services/ai-service -am verify` with Docker for an isolated 
 ### Business API keys
 
 Owners can issue a read-only key with `POST /api-keys` for session reports,
-waitlist totals or both. Save the token when it is issued. Send it from a server
+waitlist totals or recorded risk summaries. Save the token when it is issued. Send it from a server
 in the `X-API-Key` header. Use `GET /api-keys` to find its ID and
 `DELETE /api-keys/{id}` to revoke it.
 See [business API keys](docs/05-api-and-events.md#business-api-keys) for scopes and retry behavior.
+
+### Ask Claude about bookings
+
+Start booking-service, ai-service and the gateway with PostgreSQL, Redis and
+the usual local infrastructure. The reporting tools need a Spotlock business
+key. The optional Anthropic drafting key is separate.
+
+1. Issue a business key with `sessions:read` for occupancy. Add `waitlist:read`
+   and `risks:read` only if needed. Store the secret in the environment variable
+   `SPOTLOCK_MCP_KEY` inherited by Claude Desktop. Keep it out of the repository.
+2. Open Claude Desktop's developer settings and edit the configuration.
+   Merge this entry into `mcpServers`, replacing the example path with the
+   absolute path to this checkout. Use Node 22 or newer.
+
+```json
+{
+  "mcpServers": {
+    "spotlock": {
+      "command": "node",
+      "args": ["C:/Projects/Spotlock/infra/mcp-stdio.mjs"]
+    }
+  }
+}
+```
+
+3. Fully quit and restart Claude Desktop with the environment variable set.
+   Ask **What is our occupancy this week? Use Spotlock.** Approve the read
+   and compare sold spots and capacity with the console for the same week.
+   Approved results become available to the client. Use demo data for testing.
+
+To check the bridge independently, run this in PowerShell with the key set.
+The bridge connects only to the loopback gateway. Set `SPOTLOCK_MCP_PORT` if
+the gateway uses a different port from 8080.
+
+```powershell
+@'
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"spotlock-check","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"occupancy","arguments":{}}}
+'@ | node infra/mcp-stdio.mjs
+```
+
+See the [MCP tools](docs/05-api-and-events.md#read-only-mcp) and
+[optional drafting assistant](docs/05-api-and-events.md#optional-drafting-assistant)
+for permissions, data handling and provider setup.
 
 ### Review schedule and waitlist suggestions
 

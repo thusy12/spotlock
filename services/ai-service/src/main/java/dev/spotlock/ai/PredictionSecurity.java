@@ -26,6 +26,10 @@ class PredictionSecurity {
         return http.csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(routes -> routes
+                        .requestMatchers(HttpMethod.POST, "/mcp").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/mcp").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/assistant/messages")
+                        .access((auth, ctx) -> new AuthorizationDecision(allowed(auth.get().getPrincipal(), MANAGERS)))
                         .requestMatchers(HttpMethod.GET, "/internal/waitlist-estimates")
                         .access((auth, ctx) -> new AuthorizationDecision(allowed(auth.get().getPrincipal(), MANAGERS)))
                         .requestMatchers(HttpMethod.GET, "/predictions/no-show")

@@ -86,6 +86,10 @@ class ApiKeyIT {
                         .param("to", LocalDate.now().plusDays(4).toString()).header("X-API-Key", key.token()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.slots.length()").value(1))
                 .andExpect(jsonPath("$.slots[0].id").value(slot.toString()));
+        mvc.perform(get("/internal/api-key").header("X-API-Key", key.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.tenantId").value(tenant.toString()));
+        mvc.perform(get("/api/slots/{id}", slot).header("X-API-Key", key.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(slot.toString()));
         mvc.perform(get("/api/slots/invalid/waitlist").header("X-API-Key", key.token()))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api-keys").header("X-API-Key", key.token())).andExpect(status().isUnauthorized());

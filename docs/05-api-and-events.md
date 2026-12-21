@@ -29,7 +29,7 @@ signed in with a Keycloak bearer token can manage keys for their business.
 | GET | `/api-keys` | Lists IDs, scopes, creation times and revocation times. Secrets and hashes are excluded. |
 | DELETE | `/api-keys/{id}` | Revokes the key. Repeated deletes return 204 and preserve the original revocation time. Another business's key returns 404. |
 
-Choose one or both scopes. Empty or unknown scopes return 400. Repeating the same
+Choose one or more scopes. Empty or unknown scopes return 400. Repeating the same
 creation request returns 200 with the same ID and no usable token. Reusing the
 request ID with different scopes returns 409. If the original response was lost,
 revoke the key and create a replacement with a new request ID.
@@ -42,6 +42,7 @@ supplies the tenant for the read. No tenant input is needed.
 | Scope | GET path | Data |
 |---|---|---|
 | `sessions:read` | `/api/slots` | Same report and date filters as the staff session list |
+| `risks:read` plus `sessions:read` | MCP tool `no_show_risks` | Recorded risk averages by session and training source |
 | `waitlist:read` | `/api/slots/{id}/waitlist` | Waiting groups and requested spots as `groups` and `spots`, excluding offered or expired entries |
 
 A missing, invalid or revoked key returns 401. A valid key missing the required
@@ -397,16 +398,43 @@ tenant for 15 minutes. Explanations compare the actual score with one input at a
 set to a reference value (two spots, four minutes in checkout or 14 days of lead time).
 The two largest material differences describe model behavior, not causes of attendance.
 
-Planned endpoints
+### Read-only MCP
 
-| Method | Path | Who | Purpose |
-|---|---|---|---|
-| POST | `/assistant/messages` | MANAGER+ | BYOK assistant (404 when not configured) |
-| PUT | `/settings/ai` | OWNER | Enable assistant, store encrypted BYOK key |
-| — | `/mcp` | tenant API token | MCP endpoint (streamable HTTP) with read-only tools |
+Send JSON-RPC 2.0 to `POST /mcp` with a business `X-API-Key`. The stateless
+Streamable HTTP transport returns JSON replies, accepts notifications with 202
+and has no SSE stream. Browser origins are rejected. The AI service asks booking
+to validate each key through an internal route. Discovery and execution use the
+same scope checks. Arguments never include a business ID.
 
-MCP tools: `occupancy(from,to)`, `list_sessions(date)`, `session_details(slotId)`, `waitlist(slotId)`,
-`no_show_risks(date)`, `sales_summary(from,to)`.
+| Tool | Required scopes | Result |
+|---|---|---|
+| `occupancy(from,to)` | `sessions:read` | Sold spots divided by total capacity, excluding cancelled sessions and ignoring holds. The percentage is null when capacity is zero. |
+| `list_sessions(date)` | `sessions:read` | The day's sessions in the business time zone |
+| `session_details(slotId)` | `sessions:read` | Timing, status, capacity and counts |
+| `waitlist(slotId)` | `waitlist:read` | Waiting groups and requested spots |
+| `no_show_risks(date)` | `sessions:read` and `risks:read` | Latest recorded probabilities averaged by session and training source for active, unscanned bookings. Unassessed bookings are omitted. |
+| `sales_summary(from,to)` | `sessions:read` | Current sold spot counts by session and in total, excluding cancelled sessions. No financial amounts. |
+
+Dates use YYYY-MM-DD. Omit both range arguments for this Monday through Sunday
+or pass an inclusive start and exclusive end up to 31 days apart. Session IDs
+are UUIDs. See [local client setup](../README.md#ask-claude-about-bookings).
+
+### Optional drafting assistant
+
+Owners and managers send `POST /assistant/messages` with a Keycloak bearer token,
+a UUID `Idempotency-Key` and `{"prompt":"Draft a reminder for tomorrow at 9."}`.
+A successful response contains `draft`. No message is sent to a customer. Staff
+receive 403. An unconfigured or different tenant receives 404.
+
+Configure one business per AI service deployment using `SPOTLOCK_ASSISTANT_TENANT`
+(the business UUID), `SPOTLOCK_ASSISTANT_MODEL` (an available Anthropic model ID)
+and `SPOTLOCK_ASSISTANT_KEY` (the owner's provider key). Keep the key in the
+service environment. Only enable this when the owner accepts provider charges.
+The provider receives the prompt (up to 2,000 characters) plus a fixed drafting
+instruction. Avoid customer data. The audit stores the draft, model, actor,
+input digest and request ID. A successful retry by the same actor returns the
+saved draft. Changing the actor or prompt for the same ID returns 409.
+Owner settings via `PUT /settings/ai` remain planned.
 
 ## waiting-room-service
 

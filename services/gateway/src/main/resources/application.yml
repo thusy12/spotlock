@@ -60,7 +60,7 @@ spring:
             - id: prediction-read
               uri: ${SPOTLOCK_AI_URL:http://localhost:8085}
               predicates:
-                - Path=/predictions/no-show
+                - Path=/predictions/no-show,/mcp
                 - Method=GET
               filters:
                 - name: RequestRateLimiter
@@ -72,7 +72,7 @@ spring:
             - id: prediction-decision
               uri: ${SPOTLOCK_AI_URL:http://localhost:8085}
               predicates:
-                - Path=/predictions/{id}/decision
+                - Path=/predictions/{id}/decision,/assistant/messages,/mcp
                 - Method=POST
               filters:
                 - name: RequestRateLimiter

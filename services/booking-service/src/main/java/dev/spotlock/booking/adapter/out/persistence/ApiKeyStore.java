@@ -22,7 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class ApiKeyStore {
     public static final String SESSIONS = "sessions:read";
     public static final String WAITLIST = "waitlist:read";
-    private static final Set<String> ALLOWED = Set.of(SESSIONS, WAITLIST);
+    private static final Set<String> ALLOWED = Set.of(SESSIONS, WAITLIST, "risks:read");
     private static final Pattern TOKEN = Pattern.compile("slk_[0-9a-f]{64}");
     private static final SecureRandom RANDOM = new SecureRandom();
     private final JdbcTemplate jdbc;

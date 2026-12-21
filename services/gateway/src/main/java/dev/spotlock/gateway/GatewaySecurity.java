@@ -29,6 +29,9 @@ class GatewaySecurity {
                                 "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
                         .pathMatchers(HttpMethod.POST, "/public/*/waitlist", "/public/waitlist-offers/*/accept",
                                 "/public/*/holds", "/public/orders", "/public/orders/*/cancel", "/public/orders/*/attendance", "/webhooks/stripe").permitAll()
+                        .pathMatchers(HttpMethod.POST, "/mcp").permitAll()
+                        .pathMatchers(HttpMethod.GET, "/mcp").permitAll()
+                        .pathMatchers(HttpMethod.POST, "/assistant/messages").authenticated()
                         // Booking authenticates X-API-Key on these two read-only routes.
                         .pathMatchers(HttpMethod.GET, "/api/slots", "/api/slots/*/waitlist").permitAll()
                         .pathMatchers("/api-keys", "/api-keys/*").authenticated()
