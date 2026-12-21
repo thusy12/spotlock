@@ -1,0 +1,20 @@
+{
+  "venueId": "00000000-0000-0000-0000-000000000000",
+  "type": "SEATED_EVENT",
+  "name": "Colombo Jazz Night",
+  "durationMinutes": 90,
+  "capacity": 6,
+  "maxPerOrder": 2,
+  "priceTiers": [
+    {"name": "Premium", "amount": 3500, "currency": "LKR"},
+    {"name": "Standard", "amount": 2000, "currency": "LKR"}
+  ],
+  "seatMap": [
+    {"id": "F-A1", "section": "Floor", "row": "A", "number": 1, "zone": "Premium", "accessible": true},
+    {"id": "F-A2", "section": "Floor", "row": "A", "number": 2, "zone": "Premium"},
+    {"id": "F-B1", "section": "Floor", "row": "B", "number": 1, "zone": "Standard"},
+    {"id": "F-B2", "section": "Floor", "row": "B", "number": 2, "zone": "Standard"},
+    {"id": "B-A1", "section": "Balcony", "row": "A", "number": 1, "zone": "Standard"},
+    {"id": "B-A2", "section": "Balcony", "row": "A", "number": 2, "zone": "Standard"}
+  ]
+}

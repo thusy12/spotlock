@@ -178,6 +178,30 @@ key only when retrying the same request. Reusing the key with different input
 or trying to hold unavailable capacity returns `409`.
 
 
+#### Import a seated event
+
+Use an owner token and a venue belonging to the same business. The
+[Colombo Jazz Night example](../services/booking-service/src/test/resources/seated-event.json)
+has six seats across the floor and balcony. From the repository root in
+PowerShell, set `$token` and `$venueId` for your local business and run
+
+```powershell
+$api = 'http://localhost:8080'
+$headers = @{ Authorization = "Bearer $token" }
+$event = Get-Content -Raw services/booking-service/src/test/resources/seated-event.json | ConvertFrom-Json
+$event.venueId = $venueId
+$created = Invoke-RestMethod -Method Post -Uri "$api/offerings" -Headers $headers -ContentType 'application/json' -Body ($event | ConvertTo-Json -Depth 8)
+$saved = Invoke-RestMethod -Uri "$api/offerings/$($created.id)" -Headers $headers
+$saved.seatMap | Format-Table id, section, row, number, zone, accessible
+```
+
+For `SEATED_EVENT`, send one seat per place in `capacity`. Give each seat
+a unique ID and a unique combination of section, row and positive seat
+number. Each zone must exactly match a unique price tier name.
+`accessible` defaults to false. Use the same request format with
+`PUT /offerings/{id}` to replace the map. Other offering types omit
+`seatMap`. Seated events stay in draft until assigned-seat holds are available.
+
 #### Read public availability
 
 List published offerings with `GET /public/{tenantSlug}/offerings`.

@@ -1,5 +1,6 @@
 package dev.spotlock.booking;
 
+import java.nio.charset.StandardCharsets;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -142,6 +143,57 @@ class TenantVenueIsolationIT {
             jdbc.queryForObject("SELECT set_config('spotlock.tenant_id', ?, true)", String.class, TENANT_B.toString());
             assertThat(jdbc.queryForObject("SELECT count(*) FROM venue WHERE id = ?", Long.class, venueId)).isZero();
         });
+    }
+
+    @Test
+    void importSeatedEventAndReadBackItsPrivateMap() throws Exception {
+        when(decoder.decode("hall")).thenReturn(owner("hall", UUID.randomUUID()));
+        when(decoder.decode("outside")).thenReturn(owner("outside", UUID.randomUUID()));
+        createBusiness("hall", "concert-hall");
+        createBusiness("outside", "other-hall");
+        String venue = mvc.perform(post("/venues").header("Authorization", "Bearer hall")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Hall","address":"Colombo","timeZone":"Asia/Colombo"}
+                                """))
+                .andExpect(status().isCreated()).andReturn().getResponse().getHeader("Location");
+        String body;
+        try (var example = getClass().getResourceAsStream("/seated-event.json")) {
+            assertThat(example).isNotNull();
+            body = new String(example.readAllBytes(), StandardCharsets.UTF_8)
+                    .replace(new UUID(0, 0).toString(), venue.substring("/venues/".length()));
+        }
+        String path = mvc.perform(post("/offerings").header("Authorization", "Bearer hall")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andReturn().getResponse().getHeader("Location");
+        mvc.perform(get(path).header("Authorization", "Bearer hall"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andExpect(jsonPath("$.seatMap.length()").value(6))
+                .andExpect(jsonPath("$.seatMap[0].accessible").value(true))
+                .andExpect(jsonPath("$.seatMap[1].accessible").value(false))
+                .andExpect(jsonPath("$.seatMap[0].zone").value("Premium"))
+                .andExpect(jsonPath("$.seatMap[4].section").value("Balcony"));
+        mvc.perform(get(path).header("Authorization", "Bearer outside")).andExpect(status().isNotFound());
+        mvc.perform(put(path).header("Authorization", "Bearer hall")
+                        .contentType(MediaType.APPLICATION_JSON).content(body.replace("Balcony", "Upper")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.seatMap[4].section").value("Upper"));
+        rejectInvalidMaps(body);
+    }
+
+    private void rejectInvalidMaps(String body) throws Exception {
+        for (String invalid : List.of(
+                body.replace("F-A2", "F-A1"),
+                body.replace("Balcony", "Floor"),
+                body.replace("\"zone\": \"Premium\"", "\"zone\": \"Unknown\""),
+                body.replace("\"capacity\": 6", "\"capacity\": 7"),
+                body.replace("\"seatMap\"", "\"ignoredMap\""),
+                body.replace("SEATED_EVENT", "CLASS"),
+                body.replace("\"type\":", "\"status\": \"PUBLISHED\", \"type\":"))) {
+            mvc.perform(post("/offerings").header("Authorization", "Bearer hall")
+                            .contentType(MediaType.APPLICATION_JSON).content(invalid))
+                    .andExpect(status().isBadRequest());
+        }
     }
 
     private void verifyScheduleRegeneration(String offeringPath) throws Exception {
