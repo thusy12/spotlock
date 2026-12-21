@@ -173,6 +173,34 @@ The gateway defaults to http://localhost:5173 for browser access. Set
 Redis limits requests per authenticated user or direct peer address for anonymous requests.
 The defaults are 20 requests per second and a burst of 40.
 
+## Try the flash-sale queue
+
+Start Redis, Keycloak, booking and the updated gateway. Run the waiting room
+on port 8086 in another terminal.
+
+```powershell
+.\mvnw.cmd -pl services/waiting-room-service -am package -DskipTests
+java -jar services/waiting-room-service/target/waiting-room-service-0.1.0-SNAPSHOT.jar
+```
+
+Set `$token` to a local owner or manager access token and `$offeringId` to an
+offering belonging to that business. Create a sale opening in one minute.
+
+```powershell
+$api = 'http://localhost:8080'
+$headers = @{ Authorization = "Bearer $token"; 'Idempotency-Key' = [guid]::NewGuid().ToString() }
+$body = @{ offeringId = $offeringId; opensAt = [DateTime]::UtcNow.AddMinutes(1).ToString('o'); admissionRatePerMinute = 200; maxPerPerson = 2 } | ConvertTo-Json
+$sale = Invoke-RestMethod -Method Post -Uri "$api/sales" -Headers $headers -ContentType 'application/json' -Body $body
+$queue = "$api/public/sales/$($sale.id)/queue"
+$guest = @{ 'Idempotency-Key' = [guid]::NewGuid().ToString() }
+$entry = Invoke-RestMethod -Method Post -Uri $queue -Headers $guest
+Invoke-RestMethod -Uri "$queue/$($entry.visitorId)"
+```
+
+Use a new guest key for each visitor. Reusing a key recovers the same entry.
+Check again after opening to see the final draw order. This step assigns
+positions only. Admission tokens and enforcement on holds come next.
+
 ## Run the order service locally
 
 Start the supporting services above and create the order database once per local PostgreSQL volume.
