@@ -28,6 +28,7 @@ class WaitingRoomSecurity {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/public/sales/*/queue").permitAll()
                         .requestMatchers(HttpMethod.GET, "/public/sales/*/queue/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/sales/*/stats").hasAnyAuthority("READ_SALES", "MANAGE_SALES")
                         .requestMatchers("/sales", "/sales/*").hasAuthority("MANAGE_SALES")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(auth -> auth.jwt(jwt -> jwt.jwtAuthenticationConverter(converter)))
@@ -38,13 +39,16 @@ class WaitingRoomSecurity {
         if (!"spotlock-web".equals(jwt.getClaims().get("azp"))
                 || !(jwt.getClaims().get("realm_access") instanceof Map<?, ?> realm)
                 || !(realm.get("roles") instanceof Collection<?> roles)
-                || !(roles.contains("OWNER") || roles.contains("MANAGER"))
+                || !(roles.contains("OWNER") || roles.contains("MANAGER") || roles.contains("STAFF"))
                 || !(jwt.getClaims().get("tenant_id") instanceof String tenant)) {
             return List.of();
         }
         try {
-            return UUID.fromString(tenant).toString().equalsIgnoreCase(tenant)
-                    ? List.of(new SimpleGrantedAuthority("MANAGE_SALES")) : List.of();
+            if (!UUID.fromString(tenant).toString().equalsIgnoreCase(tenant)) {
+                return List.of();
+            }
+            String permission = roles.contains("OWNER") || roles.contains("MANAGER") ? "MANAGE_SALES" : "READ_SALES";
+            return List.of(new SimpleGrantedAuthority(permission));
         } catch (IllegalArgumentException invalid) {
             return List.of();
         }

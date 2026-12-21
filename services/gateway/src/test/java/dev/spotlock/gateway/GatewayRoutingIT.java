@@ -30,6 +30,7 @@ import static org.mockito.Mockito.when;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.kafka.listener.auto-startup=false",
+        "SPOTLOCK_TRUST_PROXY=true",
         "SPOTLOCK_RATE_PER_SECOND=1",
         "SPOTLOCK_RATE_BURST=30",
         "SPOTLOCK_RATE_REQUESTED_TOKENS=30"
@@ -50,6 +51,9 @@ class GatewayRoutingIT {
         properties.add("SPOTLOCK_WAITING_ROOM_URL", () -> "http://127.0.0.1:" + BOOKING.getAddress().getPort());
         properties.add("SPOTLOCK_ORDER_URL", () -> "http://127.0.0.1:" + BOOKING.getAddress().getPort());
     }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.data.redis.core.ReactiveStringRedisTemplate redis;
 
     @LocalServerPort private int port;
     @MockitoBean private ReactiveJwtDecoder decoder;
@@ -105,6 +109,32 @@ class GatewayRoutingIT {
         when(decoder.decode("admitted")).thenReturn(Mono.just(Jwt.withTokenValue("admitted")
                 .header("alg", "RS256").subject("admitted").build()));
         assertThat(send(request(path).header("Authorization", "Bearer admitted").header(header, token(sale, 60)).POST(body)).body()).startsWith(path + "|");
+    }
+
+    @Test
+    void changingIpOrAccountCannotSkipTheOtherBudget() throws Exception {
+        var sale = java.util.UUID.randomUUID();
+        String hash = "spotlock:sale:{" + sale + "}";
+        String path = "/public/sales/" + sale + "/queue";
+        var fields = redis.<String, String>opsForHash();
+        fields.put(hash, "tenant", "test").block();
+        try {
+            for (var user : java.util.List.of("first", "second")) {
+                when(decoder.decode(user)).thenReturn(Mono.just(Jwt.withTokenValue(user)
+                        .header("alg", "RS256").subject(user + sale).build()));
+            }
+            assertThat(join(path, "first", "192.0.2.8")).isEqualTo(200);
+            assertThat(join(path, "second", "192.0.2.8")).isEqualTo(429);
+            assertThat(join(path, "first", "192.0.2.9")).isEqualTo(429);
+            assertThat(fields.get(hash, "blocked").block()).isEqualTo("2");
+        } finally {
+            redis.delete(hash).block();
+        }
+    }
+
+    private int join(String path, String user, String address) throws Exception {
+        return send(request(path).header("Authorization", "Bearer " + user)
+                .header("X-Forwarded-For", address).POST(HttpRequest.BodyPublishers.noBody())).statusCode();
     }
 
     private String token(java.util.UUID sale, int seconds) throws Exception {

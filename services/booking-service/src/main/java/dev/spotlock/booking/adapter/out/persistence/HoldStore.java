@@ -47,7 +47,7 @@ public class HoldStore {
         UUID tenantId = tenantScope.resolveWithinTransaction(slug)
                 .orElseThrow(() -> new Rejected(Reason.SLOT_NOT_FOUND));
 
-        UUID admission = admissions.verify(tenantId, slotId, quantity, sale, pass);
+        var admission = admissions.verify(tenantId, slotId, quantity, sale, pass);
         // The transaction lock serializes retries for a given business and key.
         jdbc.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", tenantId + ":" + idempotencyKey);
         var existing = jdbc.query("""
@@ -56,7 +56,7 @@ public class HoldStore {
                 """, (row, index) -> new Hold(row.getObject("id", UUID.class), row.getObject("slot_id", UUID.class),
                 row.getInt("quantity"), row.getObject("expires_at", OffsetDateTime.class).toInstant(),
                 seats(row.getString("seat_id"))),
-                tenantId, idempotencyKey, admission);
+                tenantId, idempotencyKey, admission == null ? null : admission.visitor());
         if (!existing.isEmpty()) {
             Hold hold = existing.getFirst();
             if (!hold.slotId().equals(slotId) || hold.quantity() != quantity || !hold.seatIds().equals(seats(seatId))) {
@@ -118,14 +118,15 @@ public class HoldStore {
         return insert(tenantId, new Hold(UUID.randomUUID(), slotId, quantity, expiresAt.toInstant()), idempotencyKey, null, null);
     }
 
-    private Hold insert(UUID tenantId, Hold hold, String key, String zone, UUID admission) {
+    private Hold insert(UUID tenantId, Hold hold, String key, String zone, AdmissionCheck.Admission admission) {
         int inserted = jdbc.update("""
-                INSERT INTO booking_hold (tenant_id, id, slot_id, quantity, idempotency_key, expires_at, seat_id, seat_zone, admission_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO booking_hold (tenant_id, id, slot_id, quantity, idempotency_key, expires_at, seat_id, seat_zone, admission_id, sale_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT DO NOTHING
                 """, tenantId, hold.holdId(), hold.slotId(), hold.quantity(), key,
                 hold.expiresAt().atOffset(java.time.ZoneOffset.UTC),
-                hold.seatIds().isEmpty() ? null : hold.seatIds().getFirst(), zone, admission);
+                hold.seatIds().isEmpty() ? null : hold.seatIds().getFirst(), zone,
+                admission == null ? null : admission.visitor(), admission == null ? null : admission.sale());
         if (inserted == 0) {
             throw new Rejected(Reason.SLOT_UNAVAILABLE);
         }

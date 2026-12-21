@@ -119,6 +119,7 @@ services:
     environment:
       SPOTLOCK_ADMISSION_SECRET: ${SPOTLOCK_ADMISSION_SECRET:?required}
       SPOTLOCK_REDIS_HOST: redis
+      SPOTLOCK_TRUST_PROXY: "true"
       SPOTLOCK_WAITING_ROOM_URL: http://waiting-room:8086
       SPOTLOCK_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       SPOTLOCK_AI_URL: http://ai:8085

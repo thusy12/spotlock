@@ -20,10 +20,32 @@ spring:
       server:
         webflux:
           routes:
+            - id: sale-queue
+              uri: ${SPOTLOCK_WAITING_ROOM_URL:http://localhost:8086}
+              predicates:
+                - Path=/public/sales/{saleId}/queue,/public/sales/{saleId}/queue/{visitorId}
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: '#{@gatewayKeyResolver}'
+                    redis-rate-limiter.replenishRate: ${SPOTLOCK_RATE_PER_SECOND:20}
+                    redis-rate-limiter.burstCapacity: ${SPOTLOCK_RATE_BURST:40}
+                    redis-rate-limiter.requestedTokens: ${SPOTLOCK_RATE_REQUESTED_TOKENS:1}
             - id: waiting-room
               uri: ${SPOTLOCK_WAITING_ROOM_URL:http://localhost:8086}
               predicates:
-                - Path=/sales,/sales/{saleId},/public/sales/{saleId}/queue,/public/sales/{saleId}/queue/{visitorId}
+                - Path=/sales,/sales/{saleId},/sales/{saleId}/stats
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: '#{@gatewayKeyResolver}'
+                    redis-rate-limiter.replenishRate: ${SPOTLOCK_RATE_PER_SECOND:20}
+                    redis-rate-limiter.burstCapacity: ${SPOTLOCK_RATE_BURST:40}
+                    redis-rate-limiter.requestedTokens: ${SPOTLOCK_RATE_REQUESTED_TOKENS:1}
+            - id: sale-holds
+              uri: ${SPOTLOCK_BOOKING_URL:http://localhost:8082}
+              predicates:
+                - Path=/public/{tenantSlug}/sales/{saleId}/holds,/public/{tenantSlug}/holds
               filters:
                 - name: RequestRateLimiter
                   args:
@@ -34,7 +56,7 @@ spring:
             - id: booking-api
               uri: ${SPOTLOCK_BOOKING_URL:http://localhost:8082}
               predicates:
-                - Path=/public/{tenantSlug}/slots/{slot}/seats,/public/{tenantSlug}/offerings,/public/{tenantSlug}/offerings/{id}/availability,/public/{tenantSlug}/sales/{sale}/holds,/public/{tenantSlug}/holds,/public/{tenantSlug}/waitlist,/public/waitlist-offers/{id},/public/waitlist-offers/{id}/accept,/tenant/plan,/reports/refills,/webhook-subscriptions,/webhook-subscriptions/{id},/webhook-deliveries,/webhook-deliveries/{id}/replay,/api-keys,/api-keys/{id},/suggestions,/suggestions/{id}/apply,/tenant,/tenants,/venues,/venues/**,/offerings,/offerings/**,/slots,/slots/**
+                - Path=/public/{tenantSlug}/slots/{slot}/seats,/public/{tenantSlug}/offerings,/public/{tenantSlug}/offerings/{id}/availability,/public/{tenantSlug}/waitlist,/public/waitlist-offers/{id},/public/waitlist-offers/{id}/accept,/tenant/plan,/reports/refills,/webhook-subscriptions,/webhook-subscriptions/{id},/webhook-deliveries,/webhook-deliveries/{id}/replay,/api-keys,/api-keys/{id},/suggestions,/suggestions/{id}/apply,/tenant,/tenants,/venues,/venues/**,/offerings,/offerings/**,/slots,/slots/**
               filters:
                 - name: RequestRateLimiter
                   args:

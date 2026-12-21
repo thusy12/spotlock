@@ -27,7 +27,9 @@ class AdmissionCheck {
     }
 
     // Resolve the real offering even when the caller uses the ordinary hold URL.
-    UUID verify(UUID tenant, UUID slot, int quantity, UUID requested, String pass) {
+    record Admission(UUID visitor, UUID sale) {}
+
+    Admission verify(UUID tenant, UUID slot, int quantity, UUID requested, String pass) {
         var targets = jdbc.query("""
                 SELECT o.id, CASE WHEN o.sale_ends_at > clock_timestamp() THEN o.sale_id END
                 FROM slot s JOIN offering o ON o.tenant_id = s.tenant_id AND o.id = s.offering_id
@@ -56,7 +58,7 @@ class AdmissionCheck {
                     || jwt.getSubject() == null) {
                 throw denied();
             }
-            return UUID.fromString(jwt.getSubject());
+            return new Admission(UUID.fromString(jwt.getSubject()), target.sale());
         } catch (JwtException | IllegalArgumentException invalid) {
             throw denied();
         }

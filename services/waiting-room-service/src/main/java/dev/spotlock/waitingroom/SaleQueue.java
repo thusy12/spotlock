@@ -51,6 +51,23 @@ class SaleQueue {
             return table.concat({visitor, rank + 1, tostring(early), math.ceil(wait / 1000)}, ':')
             """, String.class);
 
+    private static final DefaultRedisScript<String> COUNTS = new DefaultRedisScript<>("""
+            if redis.call('HGET', KEYS[1], 'tenant') ~= ARGV[1] then return nil end
+            return table.concat({redis.call('ZCARD', KEYS[2]), redis.call('HLEN', KEYS[4]),
+                redis.call('HGET', KEYS[1], 'blocked') or '0'}, ':')
+            """, String.class);
+
+    record Counts(long waiting, long admitted, long blocked) {}
+
+    Counts counts(UUID tenant, UUID sale) {
+        String result = redis.execute(COUNTS, SaleStore.keys(sale), tenant.toString());
+        if (result == null) {
+            throw SaleStore.missing();
+        }
+        String[] fields = result.split(":");
+        return new Counts(Long.parseLong(fields[0]), Long.parseLong(fields[1]), Long.parseLong(fields[2]));
+    }
+
     private final StringRedisTemplate redis;
     private final SecureRandom random = new SecureRandom();
 

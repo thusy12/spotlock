@@ -530,6 +530,7 @@ Keycloak settings. The implemented endpoints are listed below.
 |---|---|---|---|
 | POST | `/sales` | MANAGER+ | Create a sale for an offering owned by the caller's tenant |
 | GET, PUT, DELETE | `/sales/{saleId}` | MANAGER+ | Read a sale, replace its limits before the first join, or remove the sale and queue |
+| GET | `/sales/{saleId}/stats` | STAFF+ | Read waiting, admitted, sold and blocked counts for the caller's tenant |
 | POST | `/public/sales/{saleId}/queue` | public | Join queue â†’ visitor id + position |
 | GET | `/public/sales/{saleId}/queue/{visitorId}` | visitor | Read current position |
 
@@ -559,6 +560,18 @@ checks the slot's business, offering, active sale and quantity limit, including
 requests on the original hold URL. A missing or invalid pass returns `403`.
 One pass can create one hold. Retrying the same request with its original key
 returns that hold. The limit applies per queue visitor, not across devices.
+
+The gateway limits queue and hold traffic by IP and also by account for signed-in
+callers. Each route has its own bucket with a default refill of 20 requests per
+second and a burst capacity of 40. Enable `SPOTLOCK_TRUST_PROXY` only behind
+one trusted proxy that sets the client address and prevents direct gateway access.
+
+Sale stats combine a Redis snapshot with a separate booking database query.
+`waiting` counts queued visitors and `admitted` counts admissions, including
+expired passes. `sold` sums ticket quantities on converted holds linked to the
+sale since migration V18. Cancelled holds drop out. `blocked` counts HTTP 429
+responses on paths containing that sale ID. Repeated retries can count multiple
+times. See the [local load tests](../load-tests/README.md) for usage.
 
 ## Kafka topics and events
 

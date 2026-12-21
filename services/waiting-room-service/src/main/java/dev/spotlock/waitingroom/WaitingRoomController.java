@@ -52,6 +52,16 @@ class WaitingRoomController {
         return ResponseEntity.created(URI.create("/sales/" + sale.id())).body(sale);
     }
 
+    record Stats(long waiting, long admitted, long sold, long blocked) {}
+
+    @GetMapping(SALE + "/stats")
+    ResponseEntity<Stats> stats(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID saleId) {
+        var counts = queue.counts(tenant(jwt), saleId);
+        long sold = offerings.sold(saleId, jwt.getTokenValue());
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(new Stats(counts.waiting(), counts.admitted(), sold, counts.blocked()));
+    }
+
     @GetMapping(SALE)
     Sale find(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID saleId) {
         return sales.find(tenant(jwt), saleId);

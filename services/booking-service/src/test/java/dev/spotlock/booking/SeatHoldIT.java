@@ -57,6 +57,7 @@ class SeatHoldIT {
 
     @Autowired private JdbcTemplate jdbc;
     @Autowired private MockMvc mvc;
+    @Autowired private dev.spotlock.booking.adapter.out.persistence.OfferingStore offerings;
     @Autowired private HoldStore holds;
     @Autowired private HoldLifecycle lifecycle;
     @Autowired private CheckoutHoldStore checkout;
@@ -170,7 +171,14 @@ class SeatHoldIT {
         assertThat(reserve(sale, pass, "second", "B1")).isEqualTo(409);
         assertThat(reserve(UUID.randomUUID(), pass, "wrong", "B1")).isEqualTo(403);
         assertThat(jdbc.queryForObject("SELECT held FROM slot WHERE id = ?", Integer.class, slot)).isOne();
-        redis.delete(key);
+        UUID holdId = jdbc.queryForObject("SELECT id FROM booking_hold WHERE tenant_id = ?", UUID.class, tenant);
+        var order = new OrderConfirmed(UUID.randomUUID(), holdId, slot, 1);
+        assertThat(offerings.soldForSale(tenant, sale)).isZero();
+        assertThat(lifecycle.convert(UUID.randomUUID(), tenant, order)).isTrue();
+        assertThat(offerings.soldForSale(tenant, sale)).isOne();
+        assertThat(offerings.soldForSale(UUID.randomUUID(), sale)).isZero();
+        assertThat(lifecycle.cancelSale(tenant, order)).isTrue();
+        assertThat(offerings.soldForSale(tenant, sale)).isZero();
     }
 
     private int reserve(UUID sale, String pass, String attempt, String seat) throws Exception {

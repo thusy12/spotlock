@@ -4,7 +4,10 @@ import java.security.Principal;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.ratelimit.KeyResolver;
+import org.springframework.cloud.gateway.support.ipresolver.XForwardedRemoteAddressResolver;
+import org.springframework.web.server.ServerWebExchange;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
@@ -34,14 +37,23 @@ class RequestMetadata {
         };
     }
 
+    private final boolean behindProxy;
+
+    RequestMetadata(@Value("${SPOTLOCK_TRUST_PROXY:false}") boolean behindProxy) {
+        this.behindProxy = behindProxy;
+    }
+
+    String address(ServerWebExchange exchange) {
+        var peer = behindProxy ? XForwardedRemoteAddressResolver.maxTrustedIndex(1).resolve(exchange)
+                : exchange.getRequest().getRemoteAddress();
+        return peer == null ? "ip:unknown" : "ip:" + peer.getHostString();
+    }
+
     @Bean
     KeyResolver gatewayKeyResolver() {
         return exchange -> exchange.<Principal>getPrincipal()
                 .filter(principal -> !(principal instanceof AnonymousAuthenticationToken))
                 .map(principal -> "user:" + principal.getName())
-                .switchIfEmpty(Mono.fromSupplier(() -> {
-                    var peer = exchange.getRequest().getRemoteAddress();
-                    return peer == null ? "ip:unknown" : "ip:" + peer.getHostString();
-                }));
+                .switchIfEmpty(Mono.fromSupplier(() -> address(exchange)));
     }
 }

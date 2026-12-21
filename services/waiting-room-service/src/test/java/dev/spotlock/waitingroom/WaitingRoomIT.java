@@ -112,6 +112,7 @@ class WaitingRoomIT {
             assertThat(one.get() + two.get()).isEqualTo(2);
         }
         assertThat(scheduler.admit(sale)).isZero();
+        assertThat(queue.counts(tenant, sale)).isEqualTo(new SaleQueue.Counts(2, 2, 0));
         for (UUID visitor : visitors) {
             var place = queue.lookup(sale, visitor);
             if (first.contains(visitor.toString())) {
@@ -178,6 +179,12 @@ class WaitingRoomIT {
                 .andExpect(status().isCreated()).andExpect(jsonPath("$.position").value(1))
                 .andReturn().getResponse();
         var visitor = json.readValue(joined.getContentAsString(), SaleQueue.Position.class).visitorId();
+        when(offerings.sold(sale, "staff")).thenReturn(3L);
+        mvc.perform(get(path + "/stats").header("Authorization", "Bearer staff"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.waiting").value(1))
+                .andExpect(jsonPath("$.sold").value(3)).andExpect(jsonPath("$.blocked").value(0));
+        mvc.perform(get(path + "/stats").header("Authorization", "Bearer other"))
+                .andExpect(status().isNotFound());
         mvc.perform(get(join + "/" + visitor)).andExpect(jsonPath("$.provisional").value(true));
         mvc.perform(get(join + "/" + UUID.randomUUID())).andExpect(status().isNotFound());
         mvc.perform(put(path).header("Authorization", auth).contentType(MediaType.APPLICATION_JSON).content(limits))

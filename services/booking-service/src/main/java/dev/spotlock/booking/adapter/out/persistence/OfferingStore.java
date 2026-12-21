@@ -96,6 +96,14 @@ public class OfferingStore {
                 this::read, tenantId, id).stream().findFirst();
     }
 
+    public long soldForSale(UUID tenant, UUID sale) {
+        scope(tenant);
+        return jdbc.queryForObject("""
+                SELECT COALESCE(SUM(quantity), 0) FROM booking_hold
+                WHERE tenant_id = ? AND sale_id = ? AND status = 'CONVERTED'
+                """, Long.class, tenant, sale);
+    }
+
     public void configureSale(UUID tenant, UUID offering, UUID sale, long opensAt, boolean remove) {
         scope(tenant);
         if (remove) {
