@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot)
 try {
     $options = @('-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=15','-o','ServerAliveInterval=20')
-    $services = @('booking-service','order-service','notification-service','ai-service','gateway')
+    $services = @('booking-service','order-service','notification-service','ai-service','waiting-room-service','gateway')
     $jars = foreach ($service in $services) {
         $artifacts = @(Get-ChildItem -Path "services/$service/target/*.jar" -File)
         if ($artifacts.Count -ne 1) { throw "Expected one JAR for $service. Run Maven clean verify first." }

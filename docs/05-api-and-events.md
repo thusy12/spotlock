@@ -522,12 +522,28 @@ Owner settings via `PUT /settings/ai` remain planned.
 
 ## waiting-room-service
 
+The gateway routes sale configuration and queue requests to port 8086
+(`SPOTLOCK_WAITING_ROOM_URL`). The service uses the existing Redis and
+Keycloak settings. The implemented endpoints are listed below.
+
 | Method | Path | Who | Purpose |
 |---|---|---|---|
-| CRUD | `/sales` | MANAGER+ | Configure flash sale |
+| POST | `/sales` | MANAGER+ | Create a sale for an offering owned by the caller's tenant |
+| GET, PUT, DELETE | `/sales/{saleId}` | MANAGER+ | Read a sale, replace its limits before the first join, or remove the sale and queue |
 | POST | `/public/sales/{saleId}/queue` | public | Join queue â†’ visitor id + position |
-| GET | `/public/sales/{saleId}/queue/{visitorId}` | visitor | Position, ETA, admission token when admitted |
-| GET | `/sales/{saleId}/stats` | STAFF+ | Waiting, admitted, sold, bots blocked |
+| GET | `/public/sales/{saleId}/queue/{visitorId}` | visitor | Read current position |
+
+Both POSTs require an `Idempotency-Key` of 1–128 characters. Use a fresh,
+unguessable UUID per visitor and keep the visitor ID private. Joining requires
+no body. Both queue endpoints return `visitorId`, one-based `position` and
+`provisional`. The Redis server clock determines when the sale opens. Before
+opening, each visitor draws one random score and later draws can change their
+rank. From opening onward new visitors follow the entire draw in arrival order.
+
+Sale creation accepts `offeringId`, UTC `opensAt`, `admissionRatePerMinute`
+and `maxPerPerson`. PUT takes just the two positive limits. Redis retains the
+sale and queue until 24 hours after opening. The queue assigns positions only.
+Admission, wait estimates and staff statistics are planned separately.
 
 ## Kafka topics and events
 

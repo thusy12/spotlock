@@ -97,6 +97,17 @@ services:
       SPRING_MAIL_HOST: mailpit
     depends_on: [orders, mailpit]
 
+  waiting-room:
+    <<: *app
+    build:
+      context: ../services/waiting-room-service/target
+      dockerfile: ../../../infra/Dockerfile
+    environment:
+      SPOTLOCK_REDIS_HOST: redis
+      SPOTLOCK_BOOKING_URL: http://booking:8082
+      SPOTLOCK_ISSUER_URI: http://keycloak:8080/realms/spotlock
+    depends_on: [booking, redis]
+
   gateway:
     ports: ["127.0.0.1:18080:8080"]
     <<: *app
@@ -105,13 +116,14 @@ services:
       dockerfile: ../../../infra/Dockerfile
     environment:
       SPOTLOCK_REDIS_HOST: redis
+      SPOTLOCK_WAITING_ROOM_URL: http://waiting-room:8086
       SPOTLOCK_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       SPOTLOCK_AI_URL: http://ai:8085
       SPOTLOCK_BOOKING_URL: http://booking:8082
       SPOTLOCK_ORDER_URL: http://orders:8083
       SPOTLOCK_ISSUER_URI: http://keycloak:8080/realms/spotlock
       SPOTLOCK_GATEWAY_ALLOWED_ORIGINS: https://${PAGES_HOST:-demo.invalid}
-    depends_on: [orders, redis, ai]
+    depends_on: [orders, redis, ai, waiting-room]
 
   caddy:
     image: caddy:2-alpine

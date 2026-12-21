@@ -23,6 +23,7 @@
         <module>services/notification-service</module>
         <module>services/gateway</module>
         <module>services/ai-service</module>
+        <module>services/waiting-room-service</module>
     </modules>
 
     <properties>

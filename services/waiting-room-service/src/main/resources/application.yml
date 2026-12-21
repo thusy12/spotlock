@@ -1,0 +1,24 @@
+server:
+  port: ${WAITING_ROOM_PORT:8086}
+
+spring:
+  data:
+    redis:
+      host: ${SPOTLOCK_REDIS_HOST:localhost}
+      port: ${SPOTLOCK_REDIS_PORT:6379}
+      timeout: 2s
+      connect-timeout: 2s
+      repositories:
+        enabled: false
+  mvc:
+    problemdetails:
+      enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${SPOTLOCK_ISSUER_URI:http://localhost:8081/realms/spotlock}
+  http:
+    clients:
+      connect-timeout: 2s
+      read-timeout: 5s

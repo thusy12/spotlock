@@ -45,6 +45,7 @@ class GatewayRoutingIT {
         properties.add("spring.data.redis.host", REDIS::getHost);
         properties.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
         properties.add("SPOTLOCK_BOOKING_URL", () -> "http://127.0.0.1:" + BOOKING.getAddress().getPort());
+        properties.add("SPOTLOCK_WAITING_ROOM_URL", () -> "http://127.0.0.1:" + BOOKING.getAddress().getPort());
         properties.add("SPOTLOCK_ORDER_URL", () -> "http://127.0.0.1:" + BOOKING.getAddress().getPort());
     }
 
@@ -64,6 +65,9 @@ class GatewayRoutingIT {
         assertThat(preflight.statusCode()).isEqualTo(200);
         assertThat(preflight.headers().firstValue("Access-Control-Allow-Origin")).contains("http://localhost:5173");
 
+        assertThat(send(request("/sales")).statusCode()).isEqualTo(401);
+        assertThat(send(request("/public/sales/show/queue").POST(HttpRequest.BodyPublishers.noBody())).body())
+                .startsWith("/public/sales/show/queue|");
         assertThat(send(request("/venues")).statusCode()).isEqualTo(401);
         when(decoder.decode("demo-token")).thenReturn(Mono.just(Jwt.withTokenValue("demo-token")
                 .header("alg", "RS256").subject("demo-owner").build()));
