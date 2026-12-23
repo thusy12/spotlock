@@ -6,7 +6,7 @@ Spotlock lets people reserve a place in a class or timed session, pay and receiv
 A temporary hold protects the selected spots while the guest checks out. If the hold expires,
 the spots become available again.
 
-[Try the live demo](https://spotlock-thusy12.pages.dev) | [Browse v0.3.0](https://github.com/thusy12/spotlock/tree/v0.3.0) | [Run locally](#run-the-local-supporting-services) | [Architecture](#architecture)
+[Try the live demo](https://spotlock-thusy12.pages.dev) | [Browse v0.4.0](https://github.com/thusy12/spotlock/tree/v0.4.0) | [Run locally](#run-the-local-supporting-services) | [Architecture](#architecture)
 
 ## Try a booking
 
@@ -84,6 +84,20 @@ email address and private ticket link out of Kafka.
 
 See the [architecture notes](docs/03-architecture.md), [event contracts](docs/05-api-and-events.md)
 and [deployment guide](docs/07-cost-and-deployment.md#guest-demo-deployment).
+
+## Load test results
+
+Measured with k6 on the free 4-core ARM demo server on 23 December 2026.
+
+| Test | Result | p95 |
+|---|---|---:|
+| 200 holds per second for 10 minutes | 120,001 holds, no errors | 11.2 ms |
+| 200 availability reads per second | 12,001 reads, 0 errors | 6.0 ms |
+| 50,000 visitors joining a queue in 2 minutes | 50,001 joins, 0 errors | 4.6 ms |
+| 1,000 guests racing for 50 spots | Exactly 50 holds | 2.0 s |
+
+A [reconciliation query](load-tests/reconcile.sql) found no oversold spots after any run. Checkout
+was not load tested. See the [method, limits and full results](load-tests/README.md).
 
 ## Run the local supporting services
 
