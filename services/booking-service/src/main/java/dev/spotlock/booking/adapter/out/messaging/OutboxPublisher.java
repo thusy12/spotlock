@@ -1,6 +1,7 @@
 package dev.spotlock.booking.adapter.out.messaging;
 
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -30,16 +31,21 @@ public class OutboxPublisher {
                 """, (row, index) -> new PendingEvent(row.getLong("id"), row.getString("topic"),
                 row.getString("message_key"), row.getString("body")));
 
-        for (var event : entries) {
-            send(event);
-            jdbc.update("UPDATE booking_outbox SET published_at = clock_timestamp() WHERE id = ?", event.id());
+        // Send the batch in order, then wait. The idempotent producer keeps that order within a partition.
+        // Any failure rolls back the whole batch, so its events are sent again.
+        var sends = entries.stream()
+                .map(event -> kafka.send(event.topic(), event.key(), event.body())).toList();
+        for (int i = 0; i < sends.size(); i++) {
+            confirm(entries.get(i), sends.get(i));
         }
+        jdbc.batchUpdate("UPDATE booking_outbox SET published_at = clock_timestamp() WHERE id = ?",
+                entries.stream().map(event -> new Object[] {event.id()}).toList());
         return entries.size();
     }
 
-    private void send(PendingEvent event) {
+    private static void confirm(PendingEvent event, Future<?> send) {
         try {
-            kafka.send(event.topic(), event.key(), event.body()).get(6, TimeUnit.SECONDS);
+            send.get(6, TimeUnit.SECONDS);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted while sending outbox event " + event.id(), exception);

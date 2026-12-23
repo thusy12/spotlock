@@ -43,6 +43,10 @@ class OutboxWriter {
         jdbc.update("""
                 INSERT INTO booking_outbox (event_id, tenant_id, topic, message_key, body)
                 VALUES (?, ?, ?, ?, CAST(? AS jsonb))
-                """, event.eventId(), event.tenantId(), topic, key, json.writeValueAsString(event));
+                """, event.eventId(), event.tenantId(), topic, key, body(event));
+    }
+
+    String body(EventEnvelope<?> event) {
+        return json.writeValueAsString(event);
     }
 }

@@ -67,20 +67,45 @@ public class HoldStore {
 
         UUID holdId = UUID.randomUUID();
         String zone = seatId == null ? null : claimSeat(tenantId, slotId, seatId, holdId);
-        var expiry = jdbc.query("""
-                UPDATE slot s SET held = s.held + ?, version = s.version + 1
-                FROM offering o
-                WHERE s.tenant_id = ? AND s.id = ?
-                    AND o.tenant_id = s.tenant_id AND o.id = s.offering_id AND o.status = 'PUBLISHED'
-                    AND (o.type = 'SEATED_EVENT') = ?
-                    AND s.status = 'OPEN' AND s.starts_at > clock_timestamp()
-                    AND (o.booking_opens_at IS NULL OR o.booking_opens_at <= clock_timestamp())
-                    AND (o.booking_closes_at IS NULL OR o.booking_closes_at > clock_timestamp())
-                    AND ? <= o.max_per_order AND ? <= s.capacity - s.sold - s.held
-                RETURNING LEAST(clock_timestamp() + interval '8 minutes', s.starts_at) AS expires_at
-                """, (row, index) -> row.getObject("expires_at", OffsetDateTime.class),
-                quantity, tenantId, slotId, seatId != null, quantity, quantity);
-        if (expiry.isEmpty()) {
+        var expiry = jdbc.queryForObject("""
+                SELECT LEAST(clock_timestamp() + interval '8 minutes', starts_at) FROM slot
+                WHERE tenant_id = ? AND id = ?
+                """, OffsetDateTime.class, tenantId, slotId);
+        var hold = new Hold(holdId, slotId, quantity, expiry.toInstant(), seats(seatId));
+        var event = created(tenantId, hold);
+        // Every guest of a session contends for its slot row. One statement keeps that lock to a
+        // single round trip before commit. An empty result or a taken seat rolls everything back.
+        var recorded = jdbc.query("""
+                WITH reserved AS (
+                    UPDATE slot s SET held = s.held + ?, version = s.version + 1
+                    FROM offering o
+                    WHERE s.tenant_id = ? AND s.id = ?
+                        AND o.tenant_id = s.tenant_id AND o.id = s.offering_id AND o.status = 'PUBLISHED'
+                        AND (o.type = 'SEATED_EVENT') = ?
+                        AND s.status = 'OPEN' AND s.starts_at > clock_timestamp()
+                        AND (o.booking_opens_at IS NULL OR o.booking_opens_at <= clock_timestamp())
+                        AND (o.booking_closes_at IS NULL OR o.booking_closes_at > clock_timestamp())
+                        AND ? <= o.max_per_order AND ? <= s.capacity - s.sold - s.held
+                    RETURNING s.tenant_id, s.id
+                ), inserted AS (
+                    INSERT INTO booking_hold (tenant_id, id, slot_id, quantity, idempotency_key, expires_at,
+                                              seat_id, seat_zone, admission_id, sale_id)
+                    SELECT tenant_id, CAST(? AS uuid), id, CAST(? AS integer), CAST(? AS text), CAST(? AS timestamptz),
+                           CAST(? AS text), CAST(? AS text), CAST(? AS uuid), CAST(? AS uuid)
+                    FROM reserved
+                    ON CONFLICT DO NOTHING RETURNING tenant_id
+                ), announced AS (
+                    INSERT INTO booking_outbox (event_id, tenant_id, topic, message_key, body)
+                    SELECT CAST(? AS uuid), tenant_id, CAST(? AS text), CAST(? AS text), CAST(? AS jsonb)
+                    FROM inserted
+                )
+                SELECT EXISTS (SELECT 1 FROM inserted) FROM reserved
+                """, (row, index) -> row.getBoolean(1),
+                quantity, tenantId, slotId, seatId != null, quantity, quantity,
+                holdId, quantity, idempotencyKey, expiry, seatId, zone,
+                admission == null ? null : admission.visitor(), admission == null ? null : admission.sale(),
+                event.eventId(), HoldCreated.TOPIC, slotId.toString(), outbox.body(event));
+        if (recorded.isEmpty()) {
             boolean visible = Boolean.TRUE.equals(jdbc.queryForObject("""
                     SELECT EXISTS (
                         SELECT 1 FROM slot s JOIN offering o ON o.tenant_id = s.tenant_id AND o.id = s.offering_id
@@ -89,9 +114,13 @@ public class HoldStore {
                     """, Boolean.class, tenantId, slotId));
             throw new Rejected(visible ? Reason.SLOT_UNAVAILABLE : Reason.SLOT_NOT_FOUND);
         }
-
-        return insert(tenantId, new Hold(holdId, slotId, quantity, expiry.getFirst().toInstant(), seats(seatId)),
-                idempotencyKey, zone, admission);
+        if (!recorded.getFirst()) {
+            throw new Rejected(Reason.SLOT_UNAVAILABLE);
+        }
+        if (seatId != null) {
+            outbox.seatChanged(tenantId, slotId, holdId);
+        }
+        return hold;
     }
 
     private String claimSeat(UUID tenant, UUID slot, String seat, UUID hold) {
@@ -115,29 +144,23 @@ public class HoldStore {
 
     // Caller has already reserved this quantity in slot.held in the same transaction.
     Hold recordHold(UUID tenantId, UUID slotId, int quantity, String idempotencyKey, OffsetDateTime expiresAt) {
-        return insert(tenantId, new Hold(UUID.randomUUID(), slotId, quantity, expiresAt.toInstant()), idempotencyKey, null, null);
-    }
-
-    private Hold insert(UUID tenantId, Hold hold, String key, String zone, AdmissionCheck.Admission admission) {
+        var hold = new Hold(UUID.randomUUID(), slotId, quantity, expiresAt.toInstant());
         int inserted = jdbc.update("""
-                INSERT INTO booking_hold (tenant_id, id, slot_id, quantity, idempotency_key, expires_at, seat_id, seat_zone, admission_id, sale_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO booking_hold (tenant_id, id, slot_id, quantity, idempotency_key, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT DO NOTHING
-                """, tenantId, hold.holdId(), hold.slotId(), hold.quantity(), key,
-                hold.expiresAt().atOffset(java.time.ZoneOffset.UTC),
-                hold.seatIds().isEmpty() ? null : hold.seatIds().getFirst(), zone,
-                admission == null ? null : admission.visitor(), admission == null ? null : admission.sale());
+                """, tenantId, hold.holdId(), slotId, quantity, idempotencyKey, expiresAt);
         if (inserted == 0) {
             throw new Rejected(Reason.SLOT_UNAVAILABLE);
         }
-        var payload = new HoldCreated(hold.holdId(), hold.slotId(), hold.quantity(), hold.seatIds(), hold.expiresAt());
-        outbox.append(HoldCreated.TOPIC, hold.slotId().toString(), new EventEnvelope<>(
-                UUID.randomUUID(), HoldCreated.TYPE, HoldCreated.VERSION, Instant.now(),
-                tenantId, hold.holdId().toString(), payload));
-        if (!hold.seatIds().isEmpty()) {
-            outbox.seatChanged(tenantId, hold.slotId(), hold.holdId());
-        }
+        outbox.append(HoldCreated.TOPIC, slotId.toString(), created(tenantId, hold));
         return hold;
+    }
+
+    private static EventEnvelope<HoldCreated> created(UUID tenantId, Hold hold) {
+        return new EventEnvelope<>(UUID.randomUUID(), HoldCreated.TYPE, HoldCreated.VERSION, Instant.now(),
+                tenantId, hold.holdId().toString(), new HoldCreated(
+                        hold.holdId(), hold.slotId(), hold.quantity(), hold.seatIds(), hold.expiresAt()));
     }
 
     public enum Reason { REDIS_UNAVAILABLE, SLOT_NOT_FOUND, SLOT_UNAVAILABLE, KEY_REUSED }

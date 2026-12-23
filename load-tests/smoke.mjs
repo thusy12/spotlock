@@ -8,7 +8,7 @@ const times = []
 async function send() {
     const start = performance.now()
     const response = await fetch(test.url, {
-        method: 'POST', body: test.body, signal: AbortSignal.timeout(30000),
+        method: test.method, body: test.body, signal: AbortSignal.timeout(30000),
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
     })
     await response.arrayBuffer()
@@ -32,6 +32,6 @@ console.log(test.name, results, {
     elapsedMs: Math.round(performance.now() - started),
     p95Ms: Math.round(times[Math.ceil(times.length * 0.95) - 1]),
 })
-if (results[201] !== test.expected || Object.keys(results).some(code => !test.statuses.includes(Number(code)))) {
+if (results[test.success] !== test.expected || Object.keys(results).some(code => !test.statuses.includes(Number(code)))) {
     process.exitCode = 1
 }
