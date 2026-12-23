@@ -14,14 +14,17 @@ const scenario = test.seconds === 0
         preAllocatedVUs: 150, maxVUs: 1000,
     }
 
+// Constant arrival can add one request when the rate does not divide evenly.
+const count = n => [(test.seconds ? 'count>=' : 'count==') + n]
+
 export const options = {
     scenarios: { [test.name]: scenario },
     discardResponseBodies: true,
     thresholds: {
-        accepted: ['count==' + test.expected],
+        accepted: count(test.expected),
         checks: ['rate==1'],
         http_req_failed: ['rate==0'],
-        iterations: ['count==' + test.count],
+        iterations: count(test.count),
         ...(test.seconds ? { dropped_iterations: ['count==0'] } : {}),
         ...(test.full ? { http_req_duration: ['p(95)<' + test.p95] } : {}),
     },
